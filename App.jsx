@@ -1,4 +1,4 @@
-import { Navigate, NavLink, Route, Routes, Link } from 'react-router-dom'
+import { Navigate, NavLink, Route, Routes, Link, useLocation } from 'react-router-dom'
 import { useApp, ROLE_LABEL } from './lib/store.jsx'
 import { Login, Cover, UseCases } from './pages/Auth.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -6,22 +6,33 @@ import { Residents, ResidentForm, Moves, Incoming, IncomingForm } from './pages/
 import { Documents, Cases, Reports } from './pages/Services.jsx'
 import { Backup, Users, UserForm, Units, Roles, Settings, Audit } from './pages/Admin.jsx'
 
-const NAV = [['/', 'Incamake'], ['/abaturage', 'Abaturage'], ['/kwimuka', 'Kwimuka'], ['/abinjiye', 'Abinjiye mu midugudu'], ['/ibyangombwa', 'Ibyangombwa'], ['/ibibazo', 'Ibibazo'], ['/raporo', 'Raporo', 'report.view']]
+const NAV = [['/', 'Incamake'], ['/abaturage', 'Abaturage'], ['/kwimuka', 'Kwimuka']]
+const SERVICES = [['/abinjiye', 'Abinjiye mu midugudu'], ['/ibyangombwa', 'Ibyangombwa'], ['/ibibazo', 'Ibibazo'], ['/raporo', 'Raporo', 'report.view']]
 const ADMIN = [['/backup', 'Backup & Restore', 'backup'], ['/abakoresha', 'Abakoresha', 'users'], ['/inzego', 'Inzego (Units)', 'units'], ['/uburenganzira', 'Uburenganzira', 'roles'], ['/igenamiterere', 'Igenamiterere', 'settings'], ['/audit', 'Audit log', 'audit']]
 
 function Gate({ perm, children }) { const { can } = useApp(); return can(perm) ? children : <Navigate to="/" replace /> }
 function Shell() {
   const { user, can, logout, unit, toast } = useApp()
+  const { pathname } = useLocation()
   if (!user) return <Navigate to="/injira" replace />
-  const adm = ADMIN.filter(n => can(n[2])), link = n => <NavLink key={n[0]} to={n[0]} end={n[0] === '/'}>{n[1]}</NavLink>
+  const adm = ADMIN.filter(n => can(n[2])), services = SERVICES.filter(n => !n[2] || can(n[2]))
+  const link = n => <NavLink key={n[0]} to={n[0]} end={n[0] === '/'}>{n[1]}</NavLink>
+  const inServices = services.some(n => pathname.startsWith(n[0]))
+  const inAdmin = adm.some(n => pathname.startsWith(n[0]))
   const R = (p, perm, el) => <Route path={p} element={perm ? <Gate perm={perm}>{el}</Gate> : el} />
   return (
     <div className="shell">
       <aside>
-        <div className="brand"><div className="logo">UMC</div>UMC {unit('gisozi').name}</div>
-        <nav>{NAV.filter(n => !n[2] || can(n[2])).map(link)}
-          {adm.length > 0 && <><small>{user.role === 'SUPER_ADMIN' ? 'Ubuyobozi · Super Admin' : 'Igenzura y’Umurenge'}</small>{adm.map(link)}</>}</nav>
-        <div className="me"><small className="muted">Winjiye nka</small><b>{user.name}</b><span>{ROLE_LABEL[user.role]} · {unit(user.unitId).name}</span><button onClick={logout}>Sohoka</button></div>
+        <div className="brand"><div className="logo">UMC</div><span><b>UMC</b><small>{unit('gisozi').name}</small></span></div>
+        <nav aria-label="Ibyiciro by'ingenzi">{NAV.map(link)}
+          {services.length > 0 && <details className="nav-group" open={inServices}>
+            <summary>Serivisi</summary><div className="nav-children">{services.map(link)}</div>
+          </details>}
+          {adm.length > 0 && <details className="nav-group" open={inAdmin}>
+            <summary>{user.role === 'SUPER_ADMIN' ? 'Ubuyobozi' : 'Igenzura'}</summary><div className="nav-children">{adm.map(link)}</div>
+          </details>}
+        </nav>
+        <div className="me"><div className="profile"><small>Konti</small><b>{user.name}</b><span>{ROLE_LABEL[user.role]} · {unit(user.unitId).name}</span></div><button onClick={logout}>Sohoka</button></div>
       </aside>
       <main>
         <Routes>
