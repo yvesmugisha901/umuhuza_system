@@ -9,11 +9,18 @@ import { audit } from '../lib/audit.js';
 const router = Router();
 router.use(authenticate);
 
-const select = { id: true, type: true, name: true, parentId: true, isActive: true, createdAt: true };
+// parent.name lets the front end find a unit's parent when the parent is outside the caller's list
+// (for example a village leader does not see their own cell).
+const select = {
+  id: true, type: true, name: true, parentId: true, isActive: true, createdAt: true,
+  parent: { select: { name: true } },
+};
+
+const TYPES = ['SECTOR', 'CELL', 'VILLAGE', 'ISIBO'];
 
 router.get('/', requirePermission('unit.view'), async (req, res) => {
   const q = z.object({
-    type: z.enum(['SECTOR', 'CELL', 'VILLAGE']).optional(),
+    type: z.enum(TYPES).optional(),
     parentId: z.string().optional(),
   }).parse(req.query);
   const where = { AND: [unitScope(req.user.scope), q.type ? { type: q.type } : {}, q.parentId ? { parentId: q.parentId } : {}] };
@@ -35,9 +42,9 @@ router.get('/:id', requirePermission('unit.view'), async (req, res) => {
   res.json({ unit: await assertUnitInScope(req.user.scope, req.params.id) });
 });
 
-const PARENT_TYPE = { CELL: 'SECTOR', VILLAGE: 'CELL' };
+const PARENT_TYPE = { CELL: 'SECTOR', VILLAGE: 'CELL', ISIBO: 'VILLAGE' };
 const createSchema = z.object({
-  type: z.enum(['SECTOR', 'CELL', 'VILLAGE']),
+  type: z.enum(TYPES),
   name: z.string().trim().min(2).max(80),
   parentId: z.string().nullish(),
 });

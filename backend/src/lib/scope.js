@@ -1,36 +1,50 @@
 import { prisma } from '../db.js';
 import { notFound } from './errors.js';
 
-// Scope is derived from the user's unit: Village ⊂ Cell ⊂ Sector. Super Admin has level ALL.
+// Scope is derived from the user's unit: Isibo ⊂ Village ⊂ Cell ⊂ Sector. Super Admin has level ALL.
+// The unit must be loaded with its parents two levels deep:
+//   unit: { include: { parent: { include: { parent: true } } } }
 export function scopeFromUnit(unit) {
-  if (!unit) return { level: 'ALL', unitId: null, sectorId: null, cellId: null, villageId: null };
+  if (!unit) return { level: 'ALL', unitId: null, sectorId: null, cellId: null, villageId: null, isiboId: null };
   if (unit.type === 'SECTOR') {
-    return { level: 'SECTOR', unitId: unit.id, sectorId: unit.id, cellId: null, villageId: null };
+    return { level: 'SECTOR', unitId: unit.id, sectorId: unit.id, cellId: null, villageId: null, isiboId: null };
   }
   if (unit.type === 'CELL') {
-    return { level: 'CELL', unitId: unit.id, sectorId: unit.parentId, cellId: unit.id, villageId: null };
+    return { level: 'CELL', unitId: unit.id, sectorId: unit.parentId, cellId: unit.id, villageId: null, isiboId: null };
+  }
+  if (unit.type === 'VILLAGE') {
+    return {
+      level: 'VILLAGE',
+      unitId: unit.id,
+      sectorId: unit.parent?.parentId ?? null,
+      cellId: unit.parentId,
+      villageId: unit.id,
+      isiboId: null,
+    };
   }
   return {
-    level: 'VILLAGE',
+    level: 'ISIBO',
     unitId: unit.id,
-    sectorId: unit.parent?.parentId ?? null,
-    cellId: unit.parentId,
-    villageId: unit.id,
+    sectorId: unit.parent?.parent?.parentId ?? null,
+    cellId: unit.parent?.parentId ?? null,
+    villageId: unit.parentId,
+    isiboId: unit.id,
   };
 }
 
 // Filter for every business table (residents, moves, documents, ...).
-// Each such record stores sectorId, cellId and villageId, so this is one indexed column.
+// Each such record stores sectorId, cellId, villageId and isiboId, so this is one indexed column.
 export function businessScope(scope) {
   switch (scope.level) {
     case 'ALL': return {};
     case 'SECTOR': return { sectorId: scope.sectorId };
     case 'CELL': return { cellId: scope.cellId };
-    default: return { villageId: scope.villageId };
+    case 'VILLAGE': return { villageId: scope.villageId };
+    default: return { isiboId: scope.isiboId };
   }
 }
 
-// Filter for AdminUnit: the user's own unit and everything below it (max 3 levels).
+// Filter for AdminUnit: the user's own unit and everything below it (max 4 levels).
 export function unitScope(scope) {
   if (scope.level === 'ALL') return {};
   return {
@@ -38,6 +52,7 @@ export function unitScope(scope) {
       { id: scope.unitId },
       { parentId: scope.unitId },
       { parent: { parentId: scope.unitId } },
+      { parent: { parent: { parentId: scope.unitId } } },
     ],
   };
 }
@@ -48,9 +63,9 @@ export function userScope(scope) {
   return { unit: unitScope(scope) };
 }
 
-// Audit rows carry the actor's scope ids.
+// Audit rows have no isibo column. Isibo leaders have no audit permission, so they fall back to village.
 export function auditScope(scope) {
-  return businessScope(scope);
+  return businessScope(scope.level === 'ISIBO' ? { ...scope, level: 'VILLAGE' } : scope);
 }
 
 // Returns the unit if it is inside the caller's scope, otherwise 404
