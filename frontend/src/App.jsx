@@ -1,8 +1,9 @@
+// FRONTEND -> frontend/src/App.jsx  (complete file, replaces the old one)
 import { useState } from 'react'
 import { Navigate, NavLink, Route, Routes, Link, useLocation } from 'react-router-dom'
 import { useApp } from './lib/store.jsx'
 import { Icon } from './components/Icons.jsx'
-import { Login, Cover } from './pages/Auth.jsx'
+import { Login, Cover, ChangePassword } from './pages/Auth.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import { Residents, ResidentForm, Moves, Incoming, IncomingForm } from './pages/Records.jsx'
 import { Documents } from './pages/Documents.jsx'
@@ -38,10 +39,14 @@ function Gate({ roles, perm, children }) {
 }
 
 function Shell() {
-  const { user, can, logout, unit } = useApp()
+  const { user, loading, can, logout } = useApp()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
+  // The session is restored from the API cookie on page load, so wait for that before deciding.
+  if (loading) return <div className="center"><p className="muted">Biraje…</p></div>
   if (!user) return <Navigate to="/injira" replace />
+  // Accounts with a temporary password must choose a new one before anything else.
+  if (user.mustChangePassword) return <Navigate to="/ijambo-ry-ibanga" replace />
 
   const visible = ITEMS.filter(i => i[3].includes(user.role) && (!i[4] || can(i[4])))
   const groups = [
@@ -77,7 +82,7 @@ function Shell() {
         <h1>{current ? current[1] : 'UMC'}</h1>
         <div className="who">
           <span className="av" aria-hidden="true">{initials}</span>
-          <span className="who-t"><b>{user.name}</b><small>{ROLE_SHORT[user.role]}{user.role !== 'SUPER_ADMIN' && ' · ' + unit(user.unitId).name}</small></span>
+          <span className="who-t"><b>{user.name}</b><small>{ROLE_SHORT[user.role]}{user.role !== 'SUPER_ADMIN' && ' · ' + user.unitName}</small></span>
           <button className="out" onClick={logout}><Icon n="out" size={16} /><span>Sohoka</span></button>
         </div>
       </header>
@@ -118,6 +123,7 @@ export default function App() {
     <>
       <Routes>
         <Route path="/injira" element={<Login />} />
+        <Route path="/ijambo-ry-ibanga" element={<ChangePassword />} />
         <Route path="/umc" element={<Cover />} />
         <Route path="/*" element={<Shell />} />
       </Routes>

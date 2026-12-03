@@ -1,4 +1,6 @@
-import { createContext, useContext, useState, useCallback } from 'react'
+// FRONTEND -> frontend/src/lib/store.jsx  (complete file, replaces the old one)
+import { createContext, useContext, useState, useCallback, useEffect } from 'react'
+import { post, api, listAll, setAuthLostHandler, ApiError } from './api.js'
 export const ROLES = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']
 export const ROLE_LABEL = { SUPER_ADMIN: 'Super Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu' }
 export const TODAY = '2026-12-02'
@@ -66,27 +68,101 @@ function seed() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// API connection
+// ---------------------------------------------------------------------------
+// The API uses real ids. The mock pages (residents, documents, cases...) still use ids like 'murambi'.
+// slug(name) gives every API unit the old-style id, so those pages keep working until their modules exist.
+const slug = n => n.toLowerCase().replace(/\s+/g, '-')
+const SEED_UNITS = seed().units
+
+const toUser = u => ({
+  id: u.id, name: u.fullName, phone: u.phone, email: u.email || '', role: u.role.code,
+  unitId: u.unit ? slug(u.unit.name) : 'gisozi', unitName: u.unit?.name || '', apiUnitId: u.unit?.id ?? null,
+  status: u.status, mustChangePassword: u.mustChangePassword, permissions: u.permissions || [],
+})
+const toUnits = list => {
+  const by = Object.fromEntries(list.map(u => [u.id, u]))
+  return list.map(u => ({ id: slug(u.name), apiId: u.id, type: u.type, name: u.name, isActive: u.isActive, parentId: by[u.parentId] ? slug(by[u.parentId].name) : undefined }))
+}
+
+// Old front-end permission keys -> real backend permission codes (any one is enough).
+const API_PERM = {
+  'resident.write': ['resident.create', 'resident.update'], 'resident.delete': ['resident.delete_request', 'resident.delete_approve'],
+  'move.write': ['move.create'], 'incoming.verify': ['incoming.verify'],
+  'doc.request': ['document.create'], 'doc.verify': ['document.verify'], 'doc.approve': ['document.approve'],
+  'case.write': ['case.create'], 'case.resolve': ['case.resolve', 'case.escalate'],
+  'report.view': ['report.view'], 'report.export': ['report.export'],
+  backup: ['backup.manage'], users: ['user.view'], units: ['unit.view'], roles: ['role.view'], settings: ['settings.manage'], audit: ['audit.view'],
+}
+const API_FULL = { users: ['user.create'], units: ['unit.manage'], roles: ['role.manage'] }
+
+const MSG = {
+  INVALID_CREDENTIALS: 'Telefoni cyangwa ijambo ry’ibanga ntibikwiye.',
+  ACCOUNT_LOCKED: 'Konti ifunze by’agateganyo. Ongera ugerageze nyuma y’iminota 15.',
+  ACCOUNT_SUSPENDED: 'Konti yahagaritswe. Vugana na Super Admin.',
+  RATE_LIMITED: 'Wagerageje inshuro nyinshi. Gerageza nyuma.',
+  WRONG_PASSWORD: 'Ijambo ry’ibanga rya none ntiriryo.',
+  SAME_PASSWORD: 'Hitamo ijambo ry’ibanga rishya ritandukanye n’irya none.',
+  VALIDATION_ERROR: 'Ijambo ry’ibanga rigomba kugira nibura inyuguti 8.',
+}
+const fail = e => MSG[e.code] || (e instanceof ApiError ? e.message : 'Seriveri ntisubiza. Reba interineti.')
+
 const Ctx = createContext(null)
 export const useApp = () => useContext(Ctx)
 export function AppProvider({ children }) {
   const [db, setDb] = useState(seed)
-  const [uid_, setUid] = useState(() => sessionStorage.getItem('umc-uid'))
+  const [user, setUser] = useState(null)
+  const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
-  const user = db.users.find(u => u.id === uid_) || null
   const set = useCallback((k, fn) => setDb(d => ({ ...d, [k]: typeof fn === 'function' ? fn(d[k]) : fn })), [])
   const say = (m, tone = 'ok') => { setToast({ m, tone }); setTimeout(() => setToast(null), 3200) }
-  const unit = id => db.units.find(u => u.id === id)
-  const cellOf = v => unit(v)?.parentId
-  const lvl = k => (user ? db.perm[k]?.[ROLES.indexOf(user.role)] || 0 : 0)
-  const inScope = r => !user ? false : user.role === 'SUPER_ADMIN' || user.role === 'SECTOR' || (user.role === 'CELL' && r.cellId === user.unitId) || (user.role === 'VILLAGE' && r.villageId === user.unitId)
-  const log = (action, text, rec = {}) => set('audit', a => [{ id: uid('a'), at: TODAY + ' ' + new Date().toTimeString().slice(0, 5), user: user.name, role: user.role, action, unit: rec.villageId || user.unitId, text, villageId: rec.villageId || (user.role === 'VILLAGE' ? user.unitId : ''), cellId: rec.cellId || (user.role === 'CELL' ? user.unitId : '') }, ...a])
-  const login = (phone, pw) => {
-    const u = db.users.find(x => x.phone === phone.trim())
-    if (!u || u.password !== pw) return 'Telefoni cyangwa ijambo ry’ibanga ntibikwiye.'
-    if (u.status !== 'ACTIVE') return 'Konti yahagaritswe. Vugana na Super Admin.'
-    sessionStorage.setItem('umc-uid', u.id); setUid(u.id); return null
+  const perms = user?.permissions || []
+  const anyOf = codes => codes.some(c => perms.includes(c))
+
+  const unit = id => {
+    const u = db.units.find(x => x.id === id), s = SEED_UNITS.find(x => x.id === id)
+    return u ? { ...u, parentId: u.parentId ?? s?.parentId } : s // a village leader's API list has no parent cell
   }
-  const logout = () => { sessionStorage.removeItem('umc-uid'); setUid(null) }
-  const value = { db, set, user, login, logout, say, toast, unit, cellOf, lvl, can: k => lvl(k) > 0, full: k => lvl(k) === 2, inScope, scope: l => l.filter(inScope), log }
+  const cellOf = v => unit(v)?.parentId
+  const lvl = k => !user ? 0 : API_PERM[k] ? (anyOf(API_PERM[k]) ? 2 : 0) : db.perm[k]?.[ROLES.indexOf(user.role)] || 0
+  const can = k => lvl(k) > 0
+  const full = k => !user ? false : API_FULL[k] ? anyOf(API_FULL[k]) : lvl(k) === 2
+  const inScope = r => !user ? false : user.role === 'SUPER_ADMIN' || user.role === 'SECTOR' || (user.role === 'CELL' && r.cellId === user.unitId) || (user.role === 'VILLAGE' && r.villageId === user.unitId)
+  // Local audit log, only for the pages that are still mock. The real audit log is written by the API.
+  const log = (action, text, rec = {}) => set('audit', a => [{ id: uid('a'), at: TODAY + ' ' + new Date().toTimeString().slice(0, 5), user: user.name, role: user.role, action, unit: rec.villageId || user.unitId, text, villageId: rec.villageId || (user.role === 'VILLAGE' ? user.unitId : ''), cellId: rec.cellId || (user.role === 'CELL' ? user.unitId : '') }, ...a])
+
+  const loadCore = useCallback(async u => {
+    if (u.mustChangePassword) return // the API refuses everything else until the password is changed
+    try {
+      const hp = c => u.permissions.includes(c)
+      const [units, users] = await Promise.all([hp('unit.view') ? listAll('/units') : null, hp('user.view') ? listAll('/users') : null])
+      setDb(d => ({ ...d, ...(units && { units: toUnits(units) }), ...(users && { users: users.map(toUser) }) }))
+    } catch { /* pages show their own errors */ }
+  }, [])
+
+  useEffect(() => {
+    setAuthLostHandler(() => setUser(null))
+    api('/me').then(async r => { const u = toUser(r.user); setUser(u); await loadCore(u) }).catch(() => {}).finally(() => setLoading(false))
+  }, [loadCore])
+
+  const login = async (phone, pw) => {
+    try {
+      const r = await post('/auth/login', { phone: phone.trim(), password: pw })
+      const u = toUser(r.user); setUser(u); await loadCore(u); return null
+    } catch (e) { return fail(e) }
+  }
+  const logout = async () => { await post('/auth/logout').catch(() => {}); setUser(null); setDb(seed()) }
+  const changePassword = async (currentPassword, newPassword) => {
+    try {
+      const r = await post('/auth/change-password', { currentPassword, newPassword })
+      const u = toUser(r.user); setUser(u); await loadCore(u); return null
+    } catch (e) { return fail(e) }
+  }
+
+  const value = {
+    db, set, user, loading, login, logout, changePassword, reload: () => user && loadCore(user), say, toast,
+    unit, cellOf, lvl, can, full, has: c => perms.includes(c), inScope, scope: l => l.filter(inScope), log,
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
