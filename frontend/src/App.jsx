@@ -1,4 +1,3 @@
-// FRONTEND -> frontend/src/App.jsx  (complete file, replaces the old one)
 import { useState } from 'react'
 import { Navigate, NavLink, Route, Routes, Link, useLocation } from 'react-router-dom'
 import { useApp } from './lib/store.jsx'
@@ -10,13 +9,13 @@ import { Documents } from './pages/Documents.jsx'
 import { Cases, Reports } from './pages/Services.jsx'
 import { Backup, Users, UserForm, Units, Roles, Settings, Audit } from './pages/Admin.jsx'
 import './minimal.css'
-const SHOW_DEMO = import.meta.env.VITE_SHOW_DEMO === 'true'
-const ALL = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']
-const SERVE = ['SECTOR', 'CELL', 'VILLAGE']   // levels that serve residents
-const ROLE_SHORT = { SUPER_ADMIN: 'Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu' }
+
+const STAFF = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']   // levels with admin screens
+const ALL = [...STAFF, 'ISIBO']
+const SERVE = ['SECTOR', 'CELL', 'VILLAGE', 'ISIBO']          // levels that serve residents
+const ROLE_SHORT = { SUPER_ADMIN: 'Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu', ISIBO: 'Isibo' }
 
 // [path, label, icon, roles, permission, group]
-// Service levels work with residents; the super admin only monitors and controls.
 const ITEMS = [
   ['/', 'Incamake', 'home', ALL, 0, 'main'],
   ['/abaturage', 'Abaturage', 'users', SERVE, 0, 'main'],
@@ -25,12 +24,12 @@ const ITEMS = [
   ['/ibyangombwa', 'Ibyangombwa', 'doc', SERVE, 0, 'serv'],
   ['/ibibazo', 'Ibibazo', 'chat', SERVE, 0, 'serv'],
   ['/raporo', 'Raporo', 'chart', ['SECTOR', 'CELL'], 'report.view', 'serv'],
-  ['/abakoresha', 'Abakoresha', 'user', ALL, 'users', 'ctrl'],
-  ['/inzego', 'Inzego', 'building', ALL, 'units', 'ctrl'],
-  ['/uburenganzira', 'Uburenganzira', 'shield', ALL, 'roles', 'ctrl'],
-  ['/igenamiterere', 'Igenamiterere', 'sliders', ALL, 'settings', 'ctrl'],
-  ['/audit', 'Ibikorwa', 'list', ALL, 'audit', 'ctrl'],
-  ['/backup', 'Backup', 'backup', ALL, 'backup', 'ctrl'],
+  ['/abakoresha', 'Abakoresha', 'user', STAFF, 'users', 'ctrl'],
+  ['/inzego', 'Inzego', 'building', STAFF, 'units', 'ctrl'],
+  ['/uburenganzira', 'Uburenganzira', 'shield', STAFF, 'roles', 'ctrl'],
+  ['/igenamiterere', 'Igenamiterere', 'sliders', STAFF, 'settings', 'ctrl'],
+  ['/audit', 'Ibikorwa', 'list', STAFF, 'audit', 'ctrl'],
+  ['/backup', 'Backup', 'backup', STAFF, 'backup', 'ctrl'],
 ]
 
 function Gate({ roles, perm, children }) {
@@ -42,10 +41,8 @@ function Shell() {
   const { user, loading, can, logout } = useApp()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
-  // The session is restored from the API cookie on page load, so wait for that before deciding.
   if (loading) return <div className="center"><p className="muted">Biraje…</p></div>
   if (!user) return <Navigate to="/injira" replace />
-  // Accounts with a temporary password must choose a new one before anything else.
   if (user.mustChangePassword) return <Navigate to="/ijambo-ry-ibanga" replace />
 
   const visible = ITEMS.filter(i => i[3].includes(user.role) && (!i[4] || can(i[4])))
@@ -98,13 +95,13 @@ function Shell() {
           {R('ibyangombwa', SERVE, 0, <Documents />)}
           {R('ibibazo', SERVE, 0, <Cases />)}
           {R('raporo', ['SECTOR', 'CELL'], 'report.view', <Reports />)}
-          {R('abakoresha', ALL, 'users', <Users />)}
-          {R('abakoresha/new', ALL, 'users', <UserForm />)}
-          {R('inzego', ALL, 'units', <Units />)}
-          {R('uburenganzira', ALL, 'roles', <Roles />)}
-          {R('igenamiterere', ALL, 'settings', <Settings />)}
-          {R('audit', ALL, 'audit', <Audit />)}
-          {R('backup', ALL, 'backup', <Backup />)}
+          {R('abakoresha', STAFF, 'users', <Users />)}
+          {R('abakoresha/new', STAFF, 'users', <UserForm />)}
+          {R('inzego', STAFF, 'units', <Units />)}
+          {R('uburenganzira', STAFF, 'roles', <Roles />)}
+          {R('igenamiterere', STAFF, 'settings', <Settings />)}
+          {R('audit', STAFF, 'audit', <Audit />)}
+          {R('backup', STAFF, 'backup', <Backup />)}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

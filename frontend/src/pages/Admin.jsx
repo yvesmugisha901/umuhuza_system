@@ -38,10 +38,14 @@ export function Users() {
     try { const r = await post(`/users/${u.id}/reset-password`); window.alert('Ijambo ry’ibanga ry’agateganyo (rigaragara rimwe gusa):\n' + r.temporaryPassword) }
     catch (e) { say(e.message, 'bad') }
   }
+  // Isibo names repeat in every village, so show "Village · Isibo".
+  const place = u => u.role === 'SUPER_ADMIN' ? '—'
+    : u.role === 'ISIBO' ? `${unit(unit(u.unitId)?.parentId)?.name || ''} · ${unit(u.unitId)?.name || '—'}`
+    : unit(u.unitId)?.name || '—'
   return (<Page crumb="Sisitemu yose" title="Abakoresha" sub="Abakozi bose bafite konti" actions={has('user.create') && <Link className="btn primary" to="/abakoresha/new">+ Umukoresha mushya</Link>}>
     <div className="toolbar t4"><input value={q} onChange={e => setQ(e.target.value)} placeholder="Shakisha izina cyangwa telefoni" /><select value={role} onChange={e => setRole(e.target.value)}><option value="">Uruhare</option>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
       <select value={st} onChange={e => setSt(e.target.value)}><option value="">Imiterere</option><option value="ACTIVE">Akora</option><option value="SUSPENDED">Yahagaritswe</option></select><button onClick={() => { setQ(''); setRole(''); setSt('') }}>Siba</button></div>
-    <Card><Table rows={rows} cols={[['Amazina', u => <b>{u.name}</b>], ['Uruhare', u => ROLE_LABEL[u.role]], ['Urwego', u => u.role === 'SUPER_ADMIN' ? '—' : unit(u.unitId)?.name || '—'], ['Telefoni', u => u.phone], ['Imiterere', u => <Pill s={u.status} />],
+    <Card><Table rows={rows} cols={[['Amazina', u => <b>{u.name}</b>], ['Uruhare', u => ROLE_LABEL[u.role]], ['Urwego', place], ['Telefoni', u => u.phone], ['Imiterere', u => <Pill s={u.status} />],
       ['Ibikorwa', u => u.id === user.id || u.role === 'SUPER_ADMIN' ? '—' : <span className="row">
         {has('user.suspend') && <button className="mini" onClick={() => toggle(u)}>{u.status === 'ACTIVE' ? 'Hagarika' : 'Ongera ukore'}</button>}
         {has('user.reset_password') && <button className="mini" onClick={() => reset(u)}>Ijambo ry’ibanga</button>}</span>]]} /></Card></Page>)
@@ -49,14 +53,15 @@ export function Users() {
 
 export function UserForm() {
   const { db, has, reload } = useApp(), nav = useNavigate()
-  const [f, setF] = useState({ name: '', phone: '', email: '', role: 'VILLAGE', cell: '', village: '', pw: 'Umc#' + Math.floor(1000 + Math.random() * 9000) }), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const [f, setF] = useState({ name: '', phone: '', email: '', role: 'VILLAGE', cell: '', village: '', isibo: '', pw: 'Umc#' + Math.floor(1000 + Math.random() * 9000) }), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   if (!has('user.create')) return <Page title="Umukoresha mushya"><div className="note">Ntufite uburenganzira bwo gukora konti.</div></Page>
   const s = k => ({ value: f[k], onChange: e => setF({ ...f, [k]: e.target.value }) })
   const cells = db.units.filter(u => u.type === 'CELL'), vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === f.cell)
+  const isibos = db.units.filter(u => u.type === 'ISIBO' && u.parentId === f.village)
   const cov = t => { const us = db.units.filter(u => u.type === t); return [us.filter(u => db.users.some(x => x.unitId === u.id && x.status === 'ACTIVE')).length, us.length] }
   const save = async e => {
     e.preventDefault()
-    const slugId = f.role === 'VILLAGE' ? f.village : f.role === 'CELL' ? f.cell : f.role === 'SECTOR' ? 'gisozi' : null
+    const slugId = f.role === 'ISIBO' ? f.isibo : f.role === 'VILLAGE' ? f.village : f.role === 'CELL' ? f.cell : f.role === 'SECTOR' ? 'gisozi' : null
     if (!f.name.trim() || !f.phone.trim() || (f.role !== 'SUPER_ADMIN' && !slugId)) return setErr('Amazina, telefoni n’urwego biba ngombwa.')
     if (!/^07\d{8}$/.test(f.phone)) return setErr('Telefoni igomba kuba imibare 10 itangira na 07.')
     if (db.users.some(u => u.phone === f.phone)) return setErr('Iyi telefoni isanzwe ikoreshwa.')
@@ -71,13 +76,14 @@ export function UserForm() {
   }
   return (<Page crumb="Sisitemu yose" title="Umukoresha mushya" sub="Konti n’urwego akoreramo"><div className="grid side"><form className="card form" onSubmit={save}>
     <Field label="Amazina *"><input {...s('name')} /></Field><Field label="Telefoni *"><input {...s('phone')} inputMode="tel" placeholder="07…" /></Field><Field label="Imeri"><input type="email" {...s('email')} /></Field>
-    <Field label="Uruhare *"><select value={f.role} onChange={e => setF({ ...f, role: e.target.value, cell: '', village: '' })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
+    <Field label="Uruhare *"><select value={f.role} onChange={e => setF({ ...f, role: e.target.value, cell: '', village: '', isibo: '' })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
     <Field label="Umurenge"><input value="Gisozi" disabled /></Field>
-    {['CELL', 'VILLAGE'].includes(f.role) && <Field label="Akagari *"><select value={f.cell} onChange={e => setF({ ...f, cell: e.target.value, village: '' })}><option value="">Hitamo…</option>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
-    {f.role === 'VILLAGE' && <Field label="Umudugudu *"><select {...s('village')} disabled={!f.cell}><option value="">Hitamo…</option>{vills.map(v => <option key={v.id} value={v.id}>{v.name}{db.users.some(x => x.unitId === v.id) ? '' : ' ⚠ nta mukoresha'}</option>)}</select></Field>}
+    {['CELL', 'VILLAGE', 'ISIBO'].includes(f.role) && <Field label="Akagari *"><select value={f.cell} onChange={e => setF({ ...f, cell: e.target.value, village: '', isibo: '' })}><option value="">Hitamo…</option>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+    {['VILLAGE', 'ISIBO'].includes(f.role) && <Field label="Umudugudu *"><select value={f.village} onChange={e => setF({ ...f, village: e.target.value, isibo: '' })} disabled={!f.cell}><option value="">Hitamo…</option>{vills.map(v => <option key={v.id} value={v.id}>{v.name}{f.role === 'VILLAGE' && !db.users.some(x => x.unitId === v.id) ? ' ⚠ nta mukoresha' : ''}</option>)}</select></Field>}
+    {f.role === 'ISIBO' && <Field label="Isibo *"><select {...s('isibo')} disabled={!f.village}><option value="">Hitamo…</option>{isibos.map(x => <option key={x.id} value={x.id}>{x.name}{db.users.some(u => u.unitId === x.id) ? '' : ' ⚠ nta mukoresha'}</option>)}</select></Field>}
     <Field label="Ijambo ry’agateganyo"><input {...s('pw')} /></Field>{err && <p className="err full" role="alert">{err}</p>}
     <div className="row full"><button className="primary" disabled={busy}>{busy ? 'Biraje…' : 'Bika'}</button><button type="button" onClick={() => nav(-1)}>Hagarika</button></div></form>
-    <Card title="Ibikenewe ku nzego (nibura 1)">{[['Umurenge', 'SECTOR'], ['Utugari', 'CELL'], ['Imidugudu', 'VILLAGE']].map(([l, t]) => { const [a, b] = cov(t); return <div className="cov" key={t}><span>{l}</span><b className={a < b ? 'warn' : ''}>{a}/{b} {a < b ? '⚠' : '✓'}</b></div> })}</Card></div></Page>)
+    <Card title="Ibikenewe ku nzego (nibura 1)">{[['Umurenge', 'SECTOR'], ['Utugari', 'CELL'], ['Imidugudu', 'VILLAGE'], ['Ibisibo', 'ISIBO']].map(([l, t]) => { const [a, b] = cov(t); return <div className="cov" key={t}><span>{l}</span><b className={a < b ? 'warn' : ''}>{a}/{b} {a < b ? '⚠' : '✓'}</b></div> })}</Card></div></Page>)
 }
 
 // Units: connected to the API
@@ -120,7 +126,7 @@ export function Roles() {
   return (<Page crumb="Sisitemu yose" title="Uburenganzira n’inshingano" sub="Hitamo icyo buri ruhare rushobora gukora" actions={ok && <button className="primary" disabled={!changed.length} onClick={save}>Bika</button>}>
     <Card><div className="scroll"><table className="mx"><thead><tr><th>Uburenganzira</th>{ROLES.map(r => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
       <tbody>{perms.data.data.map((p, i, all) => (<Fragment key={p.code}>
-        {(i === 0 || all[i - 1].group !== p.group) && <tr><td colSpan={5}><b>{p.group}</b></td></tr>}
+        {(i === 0 || all[i - 1].group !== p.group) && <tr><td colSpan={ROLES.length + 1}><b>{p.group}</b></td></tr>}
         <tr><td>{p.label}</td>{ROLES.map(r => <td key={r}><input type="checkbox" style={{ width: 20, height: 20, minHeight: 0 }} checked={!!cur[r]?.includes(p.code)} disabled={!ok || r === 'SUPER_ADMIN'} onChange={() => flip(r, p.code)} aria-label={`${p.label} · ${ROLE_LABEL[r]}`} /></td>)}</tr></Fragment>))}</tbody></table></div></Card>
     <div className="note">Super Admin akomeza kugira ububasha bwose. Impinduka zikora ku bakoresha bose b’uruhare, kandi zandikwa mu audit log.</div></Page>)
 }
