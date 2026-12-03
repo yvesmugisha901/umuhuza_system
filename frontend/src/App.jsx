@@ -9,6 +9,7 @@ import { Documents } from './pages/Documents.jsx'
 import { Cases, Reports } from './pages/Services.jsx'
 import { Backup, Users, UserForm, Units, Roles, Settings, Audit } from './pages/Admin.jsx'
 import './minimal.css'
+import { ErrorBoundary } from './components/ui.jsx'
 
 const STAFF = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']   // levels with admin screens
 const ALL = [...STAFF, 'ISIBO']
@@ -118,6 +119,7 @@ export default function App() {
   const { toast } = useApp()
   return (
     <>
+       <ErrorBoundary>
       <Routes>
         <Route path="/injira" element={<Login />} />
         <Route path="/ijambo-ry-ibanga" element={<ChangePassword />} />
@@ -125,6 +127,7 @@ export default function App() {
         <Route path="/*" element={<Shell />} />
       </Routes>
       {toast && <div className={'toast ' + (toast.tone === 'bad' ? 'bad' : '')} role="status">{toast.m}</div>}
+    </ErrorBoundary>
     </>
   )
 }

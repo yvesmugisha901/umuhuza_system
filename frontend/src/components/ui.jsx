@@ -1,5 +1,5 @@
-import { useState } from 'react'
-const RW = { SUBMITTED: 'Gitegereje', CELL_VERIFIED: 'Cyagenzuwe', ISSUED: 'Cyatanzwe', REJECTED: 'Cyanzwe', VERIFIED: 'Cyagenzuwe', OPEN: 'Gifunguye', ESCALATED_TO_CELL: 'Ku Kagari', ESCALATED_TO_SECTOR: 'Ku Murenge', RESOLVED: 'Cyakemuwe', ACTIVE: 'Akora', SUSPENDED: 'Yahagaritswe', MOVED_OUT: 'Yimutse', OK: 'Byakozwe', IN: 'Yimukiye hano', OUT: 'Yimutse hano' }
+import { Component, useState } from 'react'
+const RW = { SUBMITTED: 'Gitegereje', CELL_VERIFIED: 'Cyagenzuwe', ISSUED: 'Cyatanzwe', REJECTED: 'Cyanzwe', VERIFIED: 'Cyagenzuwe', OPEN: 'Gifunguye', ESCALATED_TO_VILLAGE: 'Ku Mudugudu', ESCALATED_TO_CELL: 'Ku Kagari', ESCALATED_TO_SECTOR: 'Ku Murenge', RESOLVED: 'Cyakemuwe', ACTIVE: 'Akora', SUSPENDED: 'Yahagaritswe', MOVED_OUT: 'Yimutse', OK: 'Byakozwe', IN: 'Yimukiye hano', OUT: 'Yimutse hano' }
 const TONE = { VERIFIED: 'ok', ISSUED: 'ok', RESOLVED: 'ok', ACTIVE: 'ok', OK: 'ok', REJECTED: 'bad', SUSPENDED: 'bad', MOVED_OUT: 'bad', OUT: 'bad' }
 export const Pill = ({ s, children }) => <span className={'pill ' + (TONE[s] || 'wait')}>{children || RW[s] || s}</span>
 export const Page = ({ crumb, title, sub, actions, children }) => (
@@ -32,4 +32,27 @@ export function LineChart({ data }) {
 export function BarChart({ data }) {
   const max = Math.max(1, ...data.map(d => d[1]))
   return <div className="bars">{data.map(d => <div key={d[0]} className="barrow"><span>{d[0]}</span><i style={{ width: (d[1] / max) * 100 + '%' }} /><b>{d[1]}</b></div>)}</div>
+}
+
+// Catches a crash in any page and shows a message instead of a blank white screen.
+export class ErrorBoundary extends Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) { return { error } }
+  componentDidCatch(error, info) { console.error('UI crash:', error, info?.componentStack) }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="page">
+        <div className="card" style={{ maxWidth: 520, margin: '3rem auto', textAlign: 'center' }}>
+          <h2>Habaye ikibazo</h2>
+          <p className="muted">Iyi paji ntiyashoboye gufungura. Ongera ugerageze, nikomeza uvugane n’umuyobozi wa sisitemu.</p>
+          <p className="err" style={{ wordBreak: 'break-word' }}>{String(this.state.error?.message || this.state.error)}</p>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            <button className="primary" onClick={() => window.location.reload()}>Ongera ugerageze</button>
+            <button onClick={() => { window.location.href = '/' }}>Subira ku ntangiriro</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 }
