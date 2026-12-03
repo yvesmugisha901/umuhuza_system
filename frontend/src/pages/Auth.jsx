@@ -8,6 +8,7 @@ const DEMO = [['Super Admin', '0788000001'], ['Umurenge', '0788000002'], ['Akaga
 export function Login() {
   const { user, loading, login } = useApp(); const nav = useNavigate()
   const [phone, setPhone] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState(''), [lang, setLang] = useState('RW'), [busy, setBusy] = useState(false)
+  const showDemo = new URLSearchParams(window.location.search).has('demo')
   if (loading) return null
   if (user) return <Navigate to="/" replace />
   const go = async e => { e.preventDefault(); setBusy(true); const r = await login(phone, pw); setBusy(false); setErr(r || ''); if (!r) nav('/') }
@@ -20,9 +21,11 @@ export function Login() {
     <button className="primary" disabled={busy}>{busy ? 'Biraje…' : 'Injira'}</button>
     <div className="row" style={{ justifyContent: 'space-between' }}><a href="#reset" onClick={e => { e.preventDefault(); setErr('Vugana n’Akagari cyangwa Umurenge kugirango bagusubizeho ijambo ry’ibanga.') }}>Wibagiwe ijambo ry’ibanga?</a>
       <select style={{ width: 'auto', minHeight: 34 }} value={lang} onChange={e => setLang(e.target.value)} aria-label="Ururimi"><option>RW</option><option>EN</option><option>FR</option></select></div>
-    <div className="note"><b>Demo</b> · ijambo ry’ibanga: {DEMO_PASSWORD}<div className="row" style={{ marginTop: 6 }}>
-      {DEMO.map(([l, p]) => <button type="button" key={p} className="mini" onClick={() => { setPhone(p); setPw(DEMO_PASSWORD) }}>{l}</button>)}</div></div>
-    <Link to="/umc">Reba incamake y’umushinga</Link>
+    {showDemo && (<>
+      <div className="note"><b>Demo</b> · ijambo ry’ibanga: {DEMO_PASSWORD}<div className="row" style={{ marginTop: 6 }}>
+        {DEMO.map(([l, p]) => <button type="button" key={p} className="mini" onClick={() => { setPhone(p); setPw(DEMO_PASSWORD) }}>{l}</button>)}</div></div>
+      <Link to="/umc">Reba incamake y’umushinga</Link>
+    </>)}
   </form></div>)
 }
 
