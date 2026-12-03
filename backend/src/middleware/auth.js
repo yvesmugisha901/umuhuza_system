@@ -4,7 +4,7 @@ import { verifyAccess } from '../lib/tokens.js';
 import { scopeFromUnit } from '../lib/scope.js';
 
 const include = {
-  unit: { include: { parent: true } },
+  unit: { include: { parent: { include: { parent: true } } } },
   role: { include: { permissions: { include: { permission: true } } } },
 };
 

@@ -44,6 +44,7 @@ export const ROLES = [
   { code: 'SECTOR', name: 'Umurenge (Sector officer)', unitType: 'SECTOR' },
   { code: 'CELL', name: 'Akagari (Cell officer)', unitType: 'CELL' },
   { code: 'VILLAGE', name: 'Umudugudu (Village leader)', unitType: 'VILLAGE' },
+  { code: 'ISIBO', name: 'Isibo (Isibo leader)', unitType: 'ISIBO' },
 ];
 
 const READ = ['dashboard.view', 'resident.view', 'move.view', 'incoming.view', 'document.view', 'case.view', 'report.view'];
@@ -72,6 +73,15 @@ export const DEFAULT_MATRIX = {
   VILLAGE: [
     ...READ,
     'resident.create', 'resident.update', 'resident.delete_request', 'household.manage',
+    'move.create', 'incoming.create', 'document.create',
+    'case.create', 'case.escalate',
+    'unit.view',
+  ],
+  // Lowest level: registers residents and raises cases and document requests.
+  // No deletion requests and no report export: the village reviews and escalates.
+  ISIBO: [
+    ...READ,
+    'resident.create', 'resident.update', 'household.manage',
     'move.create', 'incoming.create', 'document.create',
     'case.create', 'case.escalate',
     'unit.view',

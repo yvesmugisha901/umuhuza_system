@@ -1,32 +1,32 @@
-// FRONTEND -> frontend/src/lib/store.jsx  (complete file, replaces the old one)
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
 import { post, api, listAll, setAuthLostHandler, ApiError } from './api.js'
-export const ROLES = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']
-export const ROLE_LABEL = { SUPER_ADMIN: 'Super Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu' }
+export const ROLES = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE', 'ISIBO']
+export const ROLE_LABEL = { SUPER_ADMIN: 'Super Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu', ISIBO: 'Isibo' }
 export const TODAY = new Date().toISOString().slice(0, 10)
 export const uid = p => p + Math.random().toString(36).slice(2, 8)
 export const DEMO_PASSWORD = 'umc12345'
 
-// 0 none · 1 view/limited · 2 full in own scope  (columns: Super Admin, Umurenge, Akagari, Umudugudu)
+// 0 none · 1 view/limited · 2 full in own scope
+// columns: Super Admin, Umurenge, Akagari, Umudugudu, Isibo
 export const USE = [
-  ['resident.write', 'Kwandika / guhindura umuturage', [2, 1, 1, 2]],
-  ['resident.delete', 'Gusiba umuturage (bisaba kwemezwa)', [2, 2, 0, 0]],
-  ['id.view', 'Kureba indangamuntu yuzuye', [2, 0, 1, 2]],
-  ['move.write', 'Kwandika kwimuka n’abinjiye', [2, 1, 1, 2]],
-  ['incoming.verify', 'Kugenzura abinjiye', [2, 1, 2, 0]],
-  ['doc.request', 'Gutanga ubusabe bw’icyangombwa', [2, 1, 1, 2]],
-  ['doc.verify', 'Kugenzura ubusabe (Akagari)', [2, 1, 2, 0]],
-  ['doc.approve', 'Kwemeza no gutanga icyangombwa', [2, 2, 0, 0]],
-  ['case.write', 'Kwandika ikibazo', [2, 2, 2, 2]],
-  ['case.resolve', 'Kohereza / gukemura ikibazo', [2, 2, 2, 1]],
-  ['report.view', 'Kureba raporo (mu rwego rwe)', [2, 2, 2, 1]],
-  ['report.export', 'Kuramo CSV / PDF', [2, 2, 2, 0]],
-  ['backup', 'Backup & restore', [2, 1, 0, 0]],
-  ['users', 'Gucunga abakoresha', [2, 1, 0, 0]],
-  ['units', 'Gucunga inzego (units)', [2, 0, 0, 0]],
-  ['roles', 'Uburenganzira n’inshingano', [2, 0, 0, 0]],
-  ['settings', 'Igenamiterere rya sisitemu', [2, 0, 0, 0]],
-  ['audit', 'Kureba audit log', [2, 1, 0, 0]],
+  ['resident.write', 'Kwandika / guhindura umuturage', [2, 1, 1, 2, 2]],
+  ['resident.delete', 'Gusiba umuturage (bisaba kwemezwa)', [2, 2, 0, 0, 0]],
+  ['id.view', 'Kureba indangamuntu yuzuye', [2, 0, 1, 2, 2]],
+  ['move.write', 'Kwandika kwimuka n’abinjiye', [2, 1, 1, 2, 2]],
+  ['incoming.verify', 'Kugenzura abinjiye', [2, 1, 2, 0, 0]],
+  ['doc.request', 'Gutanga ubusabe bw’icyangombwa', [2, 1, 1, 2, 2]],
+  ['doc.verify', 'Kugenzura ubusabe (Akagari)', [2, 1, 2, 0, 0]],
+  ['doc.approve', 'Kwemeza no gutanga icyangombwa', [2, 2, 0, 0, 0]],
+  ['case.write', 'Kwandika ikibazo', [2, 2, 2, 2, 2]],
+  ['case.resolve', 'Kohereza / gukemura ikibazo', [2, 2, 2, 1, 1]],
+  ['report.view', 'Kureba raporo (mu rwego rwe)', [2, 2, 2, 1, 1]],
+  ['report.export', 'Kuramo CSV / PDF', [2, 2, 2, 0, 0]],
+  ['backup', 'Backup & restore', [2, 1, 0, 0, 0]],
+  ['users', 'Gucunga abakoresha', [2, 1, 0, 0, 0]],
+  ['units', 'Gucunga inzego (units)', [2, 0, 0, 0, 0]],
+  ['roles', 'Uburenganzira n’inshingano', [2, 0, 0, 0, 0]],
+  ['settings', 'Igenamiterere rya sisitemu', [2, 0, 0, 0, 0]],
+  ['audit', 'Kureba audit log', [2, 1, 0, 0, 0]],
 ]
 
 const CELLS = {
@@ -55,19 +55,27 @@ function seed() {
 // ---------------------------------------------------------------------------
 // API connection
 // ---------------------------------------------------------------------------
-// The API uses real ids. The mock pages (residents, documents, cases...) still use ids like 'murambi'.
-// slug(name) gives every API unit the old-style id, so those pages keep working until their modules exist.
+// The API uses real ids. Sector, cell and village pages still use name-based ids like 'murambi'.
+// slug(name) gives every API unit the old-style id, so those pages keep working.
+// Isibo names ("Isibo 1") repeat in every village, so isibos keep their real database id instead.
 const slug = n => n.toLowerCase().replace(/\s+/g, '-')
 const SEED_UNITS = seed().units
+const isIsibo = x => x?.type === 'ISIBO'
 
 const toUser = u => ({
   id: u.id, name: u.fullName, phone: u.phone, email: u.email || '', role: u.role.code,
-  unitId: u.unit ? slug(u.unit.name) : 'gisozi', unitName: u.unit?.name || '', apiUnitId: u.unit?.id ?? null,
+  unitId: u.unit ? (isIsibo(u.unit) ? u.unit.id : slug(u.unit.name)) : 'gisozi',
+  unitName: u.unit?.name || '', apiUnitId: u.unit?.id ?? null,
   status: u.status, mustChangePassword: u.mustChangePassword, permissions: u.permissions || [],
 })
 const toUnits = list => {
   const by = Object.fromEntries(list.map(u => [u.id, u]))
-  return list.map(u => ({ id: slug(u.name), apiId: u.id, type: u.type, name: u.name, isActive: u.isActive, parentId: by[u.parentId] ? slug(by[u.parentId].name) : undefined }))
+  const idOf = u => (isIsibo(u) ? u.id : slug(u.name))
+  return list.map(u => ({
+    id: idOf(u), apiId: u.id, type: u.type, name: u.name, isActive: u.isActive,
+    // parent in the list -> use it; otherwise fall back to the parent name sent by the API
+    parentId: by[u.parentId] ? idOf(by[u.parentId]) : u.parent ? slug(u.parent.name) : undefined,
+  }))
 }
 
 // Old front-end permission keys -> real backend permission codes (any one is enough).
@@ -112,7 +120,11 @@ export function AppProvider({ children }) {
   const lvl = k => !user ? 0 : API_PERM[k] ? (anyOf(API_PERM[k]) ? 2 : 0) : db.perm[k]?.[ROLES.indexOf(user.role)] || 0
   const can = k => lvl(k) > 0
   const full = k => !user ? false : API_FULL[k] ? anyOf(API_FULL[k]) : lvl(k) === 2
-  const inScope = r => !user ? false : user.role === 'SUPER_ADMIN' || user.role === 'SECTOR' || (user.role === 'CELL' && r.cellId === user.unitId) || (user.role === 'VILLAGE' && r.villageId === user.unitId)
+  const inScope = r => !user ? false
+    : user.role === 'SUPER_ADMIN' || user.role === 'SECTOR'
+    || (user.role === 'CELL' && r.cellId === user.unitId)
+    || (user.role === 'VILLAGE' && r.villageId === user.unitId)
+    || (user.role === 'ISIBO' && r.isiboId === user.unitId)
   // Local audit log, only for the pages that are still mock. The real audit log is written by the API.
   const log = (action, text, rec = {}) => set('audit', a => [{ id: uid('a'), at: TODAY + ' ' + new Date().toTimeString().slice(0, 5), user: user.name, role: user.role, action, unit: rec.villageId || user.unitId, text, villageId: rec.villageId || (user.role === 'VILLAGE' ? user.unitId : ''), cellId: rec.cellId || (user.role === 'CELL' ? user.unitId : '') }, ...a])
 

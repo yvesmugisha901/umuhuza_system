@@ -1,5 +1,5 @@
-// BACKEND -> backend/prisma/seed.js  (complete file, replaces the old one)
-// Same units and the same 16 accounts (same phone numbers) as the front end's demo data.
+// Units: 1 sector, 2 cells, 14 villages, 42 isibos (3 per village).
+// Accounts: 5 officers + 11 village leaders + 42 isibo leaders = 58 users.
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { PERMISSIONS, ROLES, DEFAULT_MATRIX } from '../src/lib/permissions.js';
@@ -14,6 +14,7 @@ const CELLS = {
 };
 // Villages that deliberately have NO leader yet, so the "units without a user" warning has something to show.
 const NO_LEADER = ['Murambi', 'Ntora', 'Gasharu'];
+const ISIBOS_PER_VILLAGE = 3;
 
 async function unit(type, name, parentId) {
   const found = await prisma.adminUnit.findFirst({ where: { type, name, parentId } });
@@ -37,13 +38,19 @@ async function main() {
     }
   }
 
-  // 2. Units: 1 sector, 2 cells, 14 villages
+  // 2. Units: 1 sector, 2 cells, 14 villages, 42 isibos
   const sector = await unit('SECTOR', 'Gisozi', null);
   const cells = {};
   const villages = {};
   for (const [cellName, vNames] of Object.entries(CELLS)) {
     cells[cellName] = await unit('CELL', cellName, sector.id);
     for (const v of vNames) villages[v] = await unit('VILLAGE', v, cells[cellName].id);
+  }
+  const isibos = [];
+  for (const v of Object.values(CELLS).flat()) {
+    for (let k = 1; k <= ISIBOS_PER_VILLAGE; k++) {
+      isibos.push({ village: v, name: `Isibo ${k}`, unit: await unit('ISIBO', `Isibo ${k}`, villages[v].id) });
+    }
   }
 
   // 3. Users: [phone, full name, role code, unit id]
@@ -59,6 +66,8 @@ async function main() {
   Object.values(CELLS).flat()
     .filter((v) => !NO_LEADER.includes(v))
     .forEach((v, i) => users.push([`07881${String(10000 + i * 137).slice(0, 5)}`, `Umuyobozi w’i ${v}`, 'VILLAGE', villages[v].id]));
+  // One leader for every isibo: 0788210000 (Murambi, Isibo 1) ... 0788210041 (Nyakariba, Isibo 3).
+  isibos.forEach((s, n) => users.push([`07882${10000 + n}`, `Umukuru w’${s.name} · ${s.village}`, 'ISIBO', s.unit.id]));
 
   const roles = Object.fromEntries((await prisma.role.findMany()).map((r) => [r.code, r.id]));
   const hash = await argon2.hash(DEMO_PASSWORD);
@@ -70,7 +79,7 @@ async function main() {
       create: { phone, fullName, roleId: roles[roleCode], unitId, passwordHash: hash, mustChangePassword: false },
     });
   }
-  console.log(`Seed complete: 1 sector, 2 cells, 14 villages, ${users.length} users. Demo password: ${DEMO_PASSWORD}`);
+  console.log(`Seed complete: 1 sector, 2 cells, 14 villages, ${isibos.length} isibos, ${users.length} users. Demo password: ${DEMO_PASSWORD}`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());
