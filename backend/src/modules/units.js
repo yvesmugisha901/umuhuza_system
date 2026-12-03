@@ -18,6 +18,20 @@ const select = {
 
 const TYPES = ['SECTOR', 'CELL', 'VILLAGE', 'ISIBO'];
 
+// The caller's own chain of parents (isibo -> village -> cell -> sector).
+// The front end walks up this chain to show names, so it must always be in the list.
+async function ancestorsOf(unit) {
+  const out = [];
+  let id = unit?.parentId;
+  while (id) {
+    const p = await prisma.adminUnit.findUnique({ where: { id }, select });
+    if (!p) break;
+    out.push(p);
+    id = p.parentId;
+  }
+  return out;
+}
+
 router.get('/', requirePermission('unit.view'), async (req, res) => {
   const q = z.object({
     type: z.enum(TYPES).optional(),
@@ -25,6 +39,11 @@ router.get('/', requirePermission('unit.view'), async (req, res) => {
   }).parse(req.query);
   const where = { AND: [unitScope(req.user.scope), q.type ? { type: q.type } : {}, q.parentId ? { parentId: q.parentId } : {}] };
   const data = await prisma.adminUnit.findMany({ where, select, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
+  // Only for the full, unfiltered list: add the parents the caller's scope would otherwise hide.
+  if (!q.type && !q.parentId && req.user.unit) {
+    const have = new Set(data.map((d) => d.id));
+    for (const a of await ancestorsOf(req.user.unit)) if (!have.has(a.id)) data.push(a);
+  }
   res.json({ data });
 });
 

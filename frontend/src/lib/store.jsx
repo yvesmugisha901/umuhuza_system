@@ -112,9 +112,13 @@ export function AppProvider({ children }) {
   const perms = user?.permissions || []
   const anyOf = codes => codes.some(c => perms.includes(c))
 
+  // Never returns undefined: pages call unit(x).name, and an isibo leader's units can arrive
+  // after the first render (or without the parent village/cell).
   const unit = id => {
     const u = db.units.find(x => x.id === id), s = SEED_UNITS.find(x => x.id === id)
-    return u ? { ...u, parentId: u.parentId ?? s?.parentId } : s // a village leader's API list has no parent cell
+    if (u || s) return u ? { ...u, parentId: u.parentId ?? s?.parentId } : s // a village leader's API list has no parent cell
+    if (user && id === user.unitId) return { id, type: user.role, name: user.unitName, parentId: undefined }
+    return { id, type: '', name: '—', parentId: undefined }
   }
   const cellOf = v => unit(v)?.parentId
   const lvl = k => !user ? 0 : API_PERM[k] ? (anyOf(API_PERM[k]) ? 2 : 0) : db.perm[k]?.[ROLES.indexOf(user.role)] || 0
@@ -137,22 +141,23 @@ export function AppProvider({ children }) {
     } catch { /* pages show their own errors */ }
   }, [])
 
+  // Units are loaded BEFORE the user is set, so no page renders with a half-empty unit list.
   useEffect(() => {
     setAuthLostHandler(() => setUser(null))
-    api('/me').then(async r => { const u = toUser(r.user); setUser(u); await loadCore(u) }).catch(() => {}).finally(() => setLoading(false))
+    api('/me').then(async r => { const u = toUser(r.user); await loadCore(u); setUser(u) }).catch(() => {}).finally(() => setLoading(false))
   }, [loadCore])
 
   const login = async (phone, pw) => {
     try {
       const r = await post('/auth/login', { phone: phone.trim(), password: pw })
-      const u = toUser(r.user); setUser(u); await loadCore(u); return null
+      const u = toUser(r.user); await loadCore(u); setUser(u); return null
     } catch (e) { return fail(e) }
   }
   const logout = async () => { await post('/auth/logout').catch(() => {}); setUser(null); setDb(seed()) }
   const changePassword = async (currentPassword, newPassword) => {
     try {
       const r = await post('/auth/change-password', { currentPassword, newPassword })
-      const u = toUser(r.user); setUser(u); await loadCore(u); return null
+      const u = toUser(r.user); await loadCore(u); setUser(u); return null
     } catch (e) { return fail(e) }
   }
 

@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom'
-import { useApp, TODAY } from '../lib/store.jsx'
+import { useApp, TODAY, ROLE_LABEL } from '../lib/store.jsx'
 import { Page, Table } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { LV, nextFor } from '../lib/docflow.js'
-
-const CASE_AT = { OPEN: 'VILLAGE', ESCALATED_TO_CELL: 'CELL', ESCALATED_TO_SECTOR: 'SECTOR' }
+import { caseLevel } from './Services.jsx'
 
 const Kpi = ({ icon, label, value, to, hint, hot }) => (
   <Link to={to} className={'cd kpi' + (hot ? ' hot' : '')}>
@@ -31,15 +30,16 @@ export default function Dashboard() {
   const openCs = cs.filter(c => c.status !== 'RESOLVED')
   const openDocs = docs.filter(d => d.status !== 'ISSUED' && d.status !== 'REJECTED')
   const n = (l, s) => l.filter(x => x.status === s).length
+  const atLevel = l => openCs.filter(c => caseLevel(c) === l).length
   const pendInc = inc.filter(i => i.status === 'SUBMITTED')
 
   // What waits for this person
   const todo = []
   if (role !== 'SUPER_ADMIN') {
     if (role === 'CELL') pendInc.forEach(i => todo.push({ key: i.id, text: i.name, sub: 'Uwinjiye · ' + unit(i.villageId).name, to: '/abinjiye' }))
-    docs.filter(d => nextFor(d, role)).forEach(d => todo.push({ key: d.id, text: d.type, sub: d.resident + ' · ' + unit(d.villageId).name, to: '/ibyangombwa' }))
-    if (role === 'VILLAGE') docs.filter(d => d.status === 'REJECTED').forEach(d => todo.push({ key: d.id, text: d.type + ' (cyanzwe)', sub: d.resident, to: '/ibyangombwa' }))
-    openCs.filter(c => CASE_AT[c.status] === role).forEach(c => todo.push({ key: c.id, text: c.text, sub: c.resident + ' · ' + unit(c.villageId).name, to: '/ibibazo' }))
+    if (role !== 'ISIBO') docs.filter(d => nextFor(d, role)).forEach(d => todo.push({ key: d.id, text: d.type, sub: d.resident + ' · ' + unit(d.villageId).name, to: '/ibyangombwa' }))
+    if (role === 'VILLAGE' || role === 'ISIBO') docs.filter(d => d.status === 'REJECTED').forEach(d => todo.push({ key: d.id, text: d.type + ' (cyanzwe)', sub: d.resident, to: '/ibyangombwa' }))
+    openCs.filter(c => caseLevel(c) === role).forEach(c => todo.push({ key: c.id, text: c.text, sub: c.resident + ' · ' + unit(c.villageId).name, to: '/ibibazo' }))
   } else {
     db.units.filter(u => u.type === 'VILLAGE' && !db.users.some(x => x.unitId === u.id))
       .forEach(u => todo.push({ key: u.id, text: 'Umudugudu wa ' + u.name, sub: 'Nta mukoresha', to: '/abakoresha/new' }))
@@ -57,20 +57,31 @@ export default function Dashboard() {
     ['chat', 'Ibibazo bifunguye', openCs.length, '/ibibazo'],
   ]
 
-  const quick = { VILLAGE: [['/abaturage/new', 'userplus', 'Umuturage'], ['/abinjiye/new', 'users', 'Uwinjiye'], ['/kwimuka', 'move', 'Wimutse'], ['/ibyangombwa', 'doc', 'Ubusabe'], ['/ibibazo', 'chat', 'Ikibazo']],
-    SUPER_ADMIN: [['/abakoresha/new', 'userplus', 'Umukoresha'], ['/uburenganzira', 'shield', 'Uburenganzira'], ['/igenamiterere', 'sliders', 'Igenamiterere'], ['/backup', 'backup', 'Backup']] }[role]
+  const resident = ['/abaturage/new', 'userplus', 'Umuturage'], incoming = ['/abinjiye/new', 'users', 'Uwinjiye'], moved = ['/kwimuka', 'move', 'Wimutse'],
+    request = ['/ibyangombwa', 'doc', 'Ubusabe'], problem = ['/ibibazo', 'chat', 'Ikibazo']
+  const quick = {
+    VILLAGE: [resident, incoming, moved, request, problem],
+    ISIBO: [resident, incoming, moved, request, problem],
+    SUPER_ADMIN: [['/abakoresha/new', 'userplus', 'Umukoresha'], ['/uburenganzira', 'shield', 'Uburenganzira'], ['/igenamiterere', 'sliders', 'Igenamiterere'], ['/backup', 'backup', 'Backup']],
+  }[role]
 
-  const feed = db.audit.filter(a => a.action !== 'LOGIN' && (role === 'SUPER_ADMIN' || (role === 'VILLAGE' && a.villageId === user.unitId))).slice(0, 5)
+  const feed = db.audit.filter(a => a.action !== 'LOGIN' && (role === 'SUPER_ADMIN' || (role === 'VILLAGE' && a.villageId === user.unitId) || (role === 'ISIBO' && a.user === user.name))).slice(0, 5)
 
   // Overview table (kept as a table, same as the rest of the system)
   const pend = f => docs.filter(d => f(d) && d.status !== 'ISSUED' && d.status !== 'REJECTED').length
   const vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === user.unitId)
+  const isibos = db.units.filter(u => u.type === 'ISIBO' && u.parentId === user.unitId)
   const cells = db.units.filter(u => u.type === 'CELL')
   const overview = role === 'CELL' ? ['Imidugudu', <Table size={6} rows={vills} cols={[
     ['Umudugudu', v => <b>{v.name}</b>],
     ['Abaturage', v => db.residents.filter(r => r.villageId === v.id && r.status === 'ACTIVE').length],
     ['Ibitegereje', v => pendInc.filter(i => i.villageId === v.id).length + pend(d => d.villageId === v.id)],
     ['Umuyobozi', v => db.users.find(u => u.unitId === v.id)?.name || '—']]} />]
+    : role === 'VILLAGE' ? ['Ibisibo', <Table size={8} rows={isibos} empty="Nta bisibo biraboneka." cols={[
+      ['Isibo', s => <b>{s.name}</b>],
+      ['Abaturage', s => db.residents.filter(r => r.isiboId === s.id && r.status === 'ACTIVE').length],
+      ['Ibibazo bifunguye', s => db.cases.filter(c => c.isiboId === s.id && c.status !== 'RESOLVED').length],
+      ['Umuyobozi', s => db.users.find(u => u.unitId === s.id)?.name || '—']]} />]
     : role === 'SECTOR' ? ['Uturere tw’Akagari', <Table rows={cells} cols={[
       ['Akagari', c => <b>{c.name}</b>],
       ['Abaturage', c => db.residents.filter(r => r.cellId === c.id).length],
@@ -82,8 +93,14 @@ export default function Dashboard() {
       ['Abakoresha', c => db.users.filter(x => x.unitId === c.id || unit(x.unitId)?.parentId === c.id).length],
       ['Ibikorwa', c => db.audit.filter(a => a.cellId === c.id).length]]} />] : null
 
+  // Page title: for an isibo leader "Umudugudu · Isibo 1" (isibo names repeat in every village)
+  const parentName = role === 'ISIBO' ? unit(unit(user.unitId).parentId).name : ''
+  const title = role === 'SUPER_ADMIN' ? 'Sisitemu'
+    : role === 'ISIBO' && parentName !== '—' ? `${parentName} · ${user.unitName}`
+    : user.unitName || unit(user.unitId).name
+
   return (
-    <Page title={role === 'SUPER_ADMIN' ? 'Sisitemu' : unit(user.unitId).name} sub={role === 'SUPER_ADMIN' ? 'Gukurikirana no kugenzura' : LV[role]}>
+    <Page title={title} sub={role === 'SUPER_ADMIN' ? 'Gukurikirana no kugenzura' : LV[role] || ROLE_LABEL[role]}>
       <div className="dx">
         <div className="kpis">{kpis.map(k => <Kpi key={k[1]} icon={k[0]} label={k[1]} value={k[2]} to={k[3]} hint={k[4]} hot={k[5]} />)}</div>
 
@@ -108,7 +125,7 @@ export default function Dashboard() {
 
           <div className="dx-side">
             <Status title="Ibyangombwa" to="/ibyangombwa" rows={[['Gitegereje', n(docs, 'SUBMITTED')], ['Cyagenzuwe', n(docs, 'CELL_VERIFIED')], ['Cyatanzwe', n(docs, 'ISSUED')], ['Cyanzwe', n(docs, 'REJECTED'), 1]]} />
-            <Status title="Ibibazo" to="/ibibazo" rows={[['Ku Mudugudu', n(cs, 'OPEN')], ['Ku Kagari', n(cs, 'ESCALATED_TO_CELL')], ['Ku Murenge', n(cs, 'ESCALATED_TO_SECTOR')], ['Byakemuwe', n(cs, 'RESOLVED')]]} />
+            <Status title="Ibibazo" to="/ibibazo" rows={[['Ku Isibo', atLevel('ISIBO')], ['Ku Mudugudu', atLevel('VILLAGE')], ['Ku Kagari', atLevel('CELL')], ['Ku Murenge', atLevel('SECTOR')], ['Byakemuwe', n(cs, 'RESOLVED')]]} />
           </div>
         </div>
 
