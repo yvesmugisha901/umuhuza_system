@@ -10,7 +10,7 @@ import { Documents } from './pages/Documents.jsx'
 import { Cases, Reports } from './pages/Services.jsx'
 import { Backup, Users, UserForm, Units, Roles, Settings, Audit } from './pages/Admin.jsx'
 import './minimal.css'
-
+const SHOW_DEMO = import.meta.env.VITE_SHOW_DEMO === 'true'
 const ALL = ['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE']
 const SERVE = ['SECTOR', 'CELL', 'VILLAGE']   // levels that serve residents
 const ROLE_SHORT = { SUPER_ADMIN: 'Admin', SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu' }
