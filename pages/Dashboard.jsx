@@ -1,42 +1,126 @@
 import { Link } from 'react-router-dom'
-import { useApp, ROLE_LABEL, TODAY } from '../lib/store.jsx'
-import { Page, Card, Stat, Pill, Table, BarChart } from '../components/ui.jsx'
+import { useApp, TODAY } from '../lib/store.jsx'
+import { Page, Table } from '../components/ui.jsx'
+import { Icon } from '../components/Icons.jsx'
+import { LV, nextFor } from '../lib/docflow.js'
+
+const CASE_AT = { OPEN: 'VILLAGE', ESCALATED_TO_CELL: 'CELL', ESCALATED_TO_SECTOR: 'SECTOR' }
+
+const Kpi = ({ icon, label, value, to, hint, hot }) => (
+  <Link to={to} className={'cd kpi' + (hot ? ' hot' : '')}>
+    <span className="kpi-i"><Icon n={icon} size={16} /></span>
+    <span className="kpi-l">{label}</span>
+    <strong>{value}</strong>
+    {hint && <small>{hint}</small>}
+  </Link>
+)
+
+// A status card: plain labelled rows, no colour coding.
+const Status = ({ title, to, rows }) => (
+  <section className="cd">
+    <header className="cd-h"><h3>{title}</h3><Link to={to}>Reba byose</Link></header>
+    <ul className="st">{rows.map(r => <li key={r[0]}><span>{r[0]}</span><b className={r[2] && r[1] ? 'neg' : ''}>{r[1]}</b></li>)}</ul>
+  </section>
+)
 
 export default function Dashboard() {
   const { user, db, scope, unit } = useApp()
-  const res = scope(db.residents), inc = scope(db.incoming), docs = scope(db.documents), cs = scope(db.cases)
-  const pendInc = inc.filter(i => i.status === 'SUBMITTED'), pendDoc = docs.filter(d => d.status === 'SUBMITTED'), toApprove = docs.filter(d => d.status === 'CELL_VERIFIED')
-  const openCs = cs.filter(c => c.status !== 'RESOLVED'), verified = inc.filter(i => i.status === 'VERIFIED')
-  const vills = db.units.filter(u => u.type === 'VILLAGE' && (user.role === 'CELL' ? u.parentId === user.unitId : user.role === 'VILLAGE' ? u.id === user.unitId : true))
-  const byVillage = vills.map(v => [v.name, db.residents.filter(r => r.villageId === v.id && r.status === 'ACTIVE').length])
-  const title = 'Incamake · ' + (user.role === 'SUPER_ADMIN' ? 'Super Admin' : user.role === 'SECTOR' ? 'Umurenge' : user.role === 'CELL' ? 'Akagari ka ' + unit(user.unitId).name : 'Umudugudu wa ' + unit(user.unitId).name)
-  const crumb = user.role === 'VILLAGE' ? `Gisozi › ${unit(unit(user.unitId).parentId).name} › ${unit(user.unitId).name}` : user.role === 'CELL' ? 'Gisozi › ' + unit(user.unitId).name : 'Sisitemu yose · Gisozi'
+  const role = user.role
+  const res = scope(db.residents).filter(r => r.status === 'ACTIVE')
+  const inc = scope(db.incoming), docs = scope(db.documents), cs = scope(db.cases)
+  const openCs = cs.filter(c => c.status !== 'RESOLVED')
+  const openDocs = docs.filter(d => d.status !== 'ISSUED' && d.status !== 'REJECTED')
+  const n = (l, s) => l.filter(x => x.status === s).length
+  const pendInc = inc.filter(i => i.status === 'SUBMITTED')
 
-  if (user.role === 'VILLAGE') return (<Page crumb={crumb} title={title} sub="Ibikorwa byanjye">
-    <div className="grid g5" style={{ marginBottom: '1rem' }}>{[['/abaturage/new', '+ Umuturage'], ['/abinjiye/new', '+ Uwinjiye'], ['/kwimuka', '+ Wimutse'], ['/ibyangombwa', '+ Ubusabe'], ['/ibibazo', '+ Ikibazo']].map(a => <Link key={a[0]} className="btn primary big" to={a[0]}>{a[1]}</Link>)}</div>
-    <div className="grid g4"><Stat l="Abaturage banjye" v={res.length} /><Stat l="Abinjiye" v={inc.length} /><Stat l="Ubusabe bitegereje" v={pendDoc.length} /><Stat l="Ibibazo bifunguye" v={openCs.length} /></div>
-    <div className="grid g2" style={{ marginTop: '1rem' }}>
-      <Card title="Ibikorwa byanjye bya vuba"><div className="list">{db.audit.filter(a => a.villageId === user.unitId && a.action !== 'LOGIN').slice(0, 5).map(a => <div key={a.id}><span>{a.text}</span><span className="muted">{a.at.slice(5)}</span></div>)}{!db.audit.some(a => a.villageId === user.unitId && a.action !== 'LOGIN') && <p className="empty">Nta bikorwa biraba.</p>}</div></Card>
-      <Card title="Byoherejwe ku Kagari"><div className="list">{[...inc.slice(0, 3).map(i => ['Uwinjiye · ' + i.name, i.status]), ...docs.slice(0, 3).map(d => ['Ubusabe · ' + d.ref, d.status])].map((r, i) => <div key={i}><span>{r[0]}</span><Pill s={r[1]} /></div>)}</div></Card></div></Page>)
-
-  if (user.role === 'CELL') return (<Page crumb={crumb} title={title} sub={`Imidugudu ${vills.length} y’akagari`} actions={<Link className="btn" to="/raporo">Raporo y’Akagari</Link>}>
-    <div className="grid g4"><Stat l="Abaturage" v={res.length} /><Stat l="Abinjiye bagenzurwa" v={pendInc.length} /><Stat l="Ubusabe bugenzurwa" v={pendDoc.length} /><Stat l="Ibibazo bifunguye" v={openCs.length} /></div>
-    <div className="grid g3" style={{ marginTop: '1rem' }}><Card title={`Abaturage ku mudugudu (${vills.length})`}><BarChart data={byVillage} /></Card>
-      <Card title="Ibyo kugenzura"><div className="list">{pendInc.map(i => <div key={i.id}><span>Uwinjiye · {unit(i.villageId).name}</span><Link className="btn mini" to="/abinjiye">Genzura</Link></div>)}{pendDoc.map(d => <div key={d.id}><span>Ubusabe · {unit(d.villageId).name}</span><Link className="btn mini" to="/ibyangombwa">Genzura</Link></div>)}{openCs.filter(c => c.status === 'ESCALATED_TO_CELL').map(c => <div key={c.id}><span>Ikibazo · {unit(c.villageId).name}</span><Link className="btn mini" to="/ibibazo">Kemura</Link></div>)}</div></Card></div>
-    <Card><Table size={6} rows={vills} cols={[['Umudugudu', v => v.name], ['Abaturage', v => byVillage.find(b => b[0] === v.name)[1]], ['Ibitegereje', v => pendInc.filter(i => i.villageId === v.id).length + pendDoc.filter(d => d.villageId === v.id).length], ['Umuyobozi', v => db.users.find(u => u.unitId === v.id)?.name || '—'], ['Imiterere', v => <Pill s={db.users.some(u => u.unitId === v.id) ? 'ACTIVE' : 'SUBMITTED'}>{db.users.some(u => u.unitId === v.id) ? 'Akora' : 'Nta mukoresha'}</Pill>]]} /></Card></Page>)
-
-  if (user.role === 'SECTOR') {
-    const cellRows = db.units.filter(u => u.type === 'CELL')
-    return (<Page crumb={crumb} title={title} sub="Imicungire y’Akagari 2 n’imidugudu 14" actions={<Link className="btn" to="/raporo">Raporo y’Umurenge</Link>}>
-      <div className="grid g5"><Stat l="Abaturage" v={res.length} /><Stat l="Ibyimuka" v={db.moves.length} /><Stat l="Abinjiye (bagenzuwe)" v={verified.length} /><Stat l="Ibyangombwa bitegereje" v={toApprove.length} warn={toApprove.length > 0} /><Stat l="Ibibazo bitarakemuka" v={openCs.length} /></div>
-      <div className="grid g3" style={{ marginTop: '1rem' }}><Card title="Abaturage ku mudugudu (14)"><BarChart data={byVillage} /></Card>
-        <Card title="Bitegereje kwemezwa"><div className="list">{toApprove.map(d => <div key={d.id}><span>Icyangombwa · {unit(d.villageId).name}</span><Link className="btn mini" to="/ibyangombwa">Kwemeza</Link></div>)}{openCs.filter(c => c.status === 'ESCALATED_TO_SECTOR').map(c => <div key={c.id}><span>Ikibazo · {unit(c.villageId).name}</span><Link className="btn mini" to="/ibibazo">Gukemura</Link></div>)}{!toApprove.length && !openCs.some(c => c.status === 'ESCALATED_TO_SECTOR') && <p className="empty">Nta kitegereje.</p>}</div></Card></div>
-      <Card><Table rows={cellRows} cols={[['Akagari', c => c.name], ['Abaturage', c => db.residents.filter(r => r.cellId === c.id).length], ['Abinjiye', c => db.incoming.filter(r => r.cellId === c.id && r.status === 'VERIFIED').length], ['Ibitegereje', c => db.documents.filter(r => r.cellId === c.id && r.status !== 'ISSUED' && r.status !== 'REJECTED').length], ['Umukozi', c => db.users.find(u => u.unitId === c.id)?.name || '—']]} /></Card></Page>)
+  // What waits for this person
+  const todo = []
+  if (role !== 'SUPER_ADMIN') {
+    if (role === 'CELL') pendInc.forEach(i => todo.push({ key: i.id, text: i.name, sub: 'Uwinjiye · ' + unit(i.villageId).name, to: '/abinjiye' }))
+    docs.filter(d => nextFor(d, role)).forEach(d => todo.push({ key: d.id, text: d.type, sub: d.resident + ' · ' + unit(d.villageId).name, to: '/ibyangombwa' }))
+    if (role === 'VILLAGE') docs.filter(d => d.status === 'REJECTED').forEach(d => todo.push({ key: d.id, text: d.type + ' (cyanzwe)', sub: d.resident, to: '/ibyangombwa' }))
+    openCs.filter(c => CASE_AT[c.status] === role).forEach(c => todo.push({ key: c.id, text: c.text, sub: c.resident + ' · ' + unit(c.villageId).name, to: '/ibibazo' }))
+  } else {
+    db.units.filter(u => u.type === 'VILLAGE' && !db.users.some(x => x.unitId === u.id))
+      .forEach(u => todo.push({ key: u.id, text: 'Umudugudu wa ' + u.name, sub: 'Nta mukoresha', to: '/abakoresha/new' }))
   }
-  const units = db.units.filter(u => u.type !== 'SECTOR'), empty = db.units.filter(u => u.type === 'VILLAGE' && !db.users.some(x => x.unitId === u.id))
-  return (<Page crumb={crumb} title={title} sub="Ubuyobozi bw’ibikorwa byose" actions={<Link className="btn primary" to="/abakoresha/new">+ Umukoresha mushya</Link>}>
-    <div className="grid g5"><Stat l="Abakoresha bakora" v={db.users.filter(u => u.status === 'ACTIVE').length} /><Stat l="Inzego (units)" v={db.units.length} /><Stat l="Ibikorwa uyu munsi" v={db.audit.filter(a => a.at.startsWith(TODAY)).length} /><Stat l="Backup iheruka" v={db.backups[0].at.slice(5, 10)} /><Stat l="Imenyesha ry’umutekano" v={0} /></div>
-    <div className="grid g3" style={{ marginTop: '1rem' }}><Card title="Ibikorwa ku rwego"><BarChart data={['SUPER_ADMIN', 'SECTOR', 'CELL', 'VILLAGE'].map(r => [ROLE_LABEL[r], db.audit.filter(a => a.role === r).length])} /></Card>
-      <Card title="Inzego zitagira umukoresha ⚠" right={<span className="pill wait">{empty.length}</span>}><div className="list">{empty.map(u => <div key={u.id}><span>Umudugudu wa {u.name}</span><Link className="btn mini" to="/abakoresha/new">Ongeraho</Link></div>)}{!empty.length && <p className="empty">Inzego zose zifite abakoresha.</p>}</div></Card></div>
-    <Card><Table rows={units.filter(u => u.type === 'CELL')} cols={[['Urwego', u => 'Akagari ka ' + u.name], ['Abakoresha', u => db.users.filter(x => x.unitId === u.id || unit(x.unitId)?.parentId === u.id).length], ['Ibikorwa', u => db.audit.filter(a => a.cellId === u.id).length], ['Backup', () => db.backups[0].at.slice(0, 10)], ['Ibikorwa ', () => <span className="row"><Link className="btn mini" to="/inzego">Reba</Link><Link className="btn mini" to="/inzego">Hindura</Link></span>]]} /></Card></Page>)
+
+  const kpis = role === 'SUPER_ADMIN' ? [
+    ['user', 'Abakoresha bakora', db.users.filter(u => u.status === 'ACTIVE').length, '/abakoresha'],
+    ['building', 'Inzego', db.units.length, '/inzego'],
+    ['list', 'Ibikorwa uyu munsi', db.audit.filter(a => a.at.startsWith(TODAY)).length, '/audit'],
+    ['shield', 'Nta mukoresha', todo.length, '/abakoresha', 'Inzego zitagira umuyobozi', todo.length > 0],
+  ] : [
+    ['users', 'Abaturage', res.length, '/abaturage'],
+    ['check', 'Bigukeneye', todo.length, todo[0]?.to || '/ibyangombwa', 'Bitegereje wowe', todo.length > 0],
+    ['doc', 'Ibyangombwa bifunguye', openDocs.length, '/ibyangombwa'],
+    ['chat', 'Ibibazo bifunguye', openCs.length, '/ibibazo'],
+  ]
+
+  const quick = { VILLAGE: [['/abaturage/new', 'userplus', 'Umuturage'], ['/abinjiye/new', 'users', 'Uwinjiye'], ['/kwimuka', 'move', 'Wimutse'], ['/ibyangombwa', 'doc', 'Ubusabe'], ['/ibibazo', 'chat', 'Ikibazo']],
+    SUPER_ADMIN: [['/abakoresha/new', 'userplus', 'Umukoresha'], ['/uburenganzira', 'shield', 'Uburenganzira'], ['/igenamiterere', 'sliders', 'Igenamiterere'], ['/backup', 'backup', 'Backup']] }[role]
+
+  const feed = db.audit.filter(a => a.action !== 'LOGIN' && (role === 'SUPER_ADMIN' || (role === 'VILLAGE' && a.villageId === user.unitId))).slice(0, 5)
+
+  // Overview table (kept as a table, same as the rest of the system)
+  const pend = f => docs.filter(d => f(d) && d.status !== 'ISSUED' && d.status !== 'REJECTED').length
+  const vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === user.unitId)
+  const cells = db.units.filter(u => u.type === 'CELL')
+  const overview = role === 'CELL' ? ['Imidugudu', <Table size={6} rows={vills} cols={[
+    ['Umudugudu', v => <b>{v.name}</b>],
+    ['Abaturage', v => db.residents.filter(r => r.villageId === v.id && r.status === 'ACTIVE').length],
+    ['Ibitegereje', v => pendInc.filter(i => i.villageId === v.id).length + pend(d => d.villageId === v.id)],
+    ['Umuyobozi', v => db.users.find(u => u.unitId === v.id)?.name || '—']]} />]
+    : role === 'SECTOR' ? ['Uturere tw’Akagari', <Table rows={cells} cols={[
+      ['Akagari', c => <b>{c.name}</b>],
+      ['Abaturage', c => db.residents.filter(r => r.cellId === c.id).length],
+      ['Abinjiye', c => db.incoming.filter(r => r.cellId === c.id && r.status === 'VERIFIED').length],
+      ['Ibitegereje', c => pend(d => d.cellId === c.id)],
+      ['Umukozi', c => db.users.find(u => u.unitId === c.id)?.name || '—']]} />]
+    : role === 'SUPER_ADMIN' ? ['Inzego', <Table rows={cells} cols={[
+      ['Akagari', c => <b>{c.name}</b>],
+      ['Abakoresha', c => db.users.filter(x => x.unitId === c.id || unit(x.unitId)?.parentId === c.id).length],
+      ['Ibikorwa', c => db.audit.filter(a => a.cellId === c.id).length]]} />] : null
+
+  return (
+    <Page title={role === 'SUPER_ADMIN' ? 'Sisitemu' : unit(user.unitId).name} sub={role === 'SUPER_ADMIN' ? 'Gukurikirana no kugenzura' : LV[role]}>
+      <div className="dx">
+        <div className="kpis">{kpis.map(k => <Kpi key={k[1]} icon={k[0]} label={k[1]} value={k[2]} to={k[3]} hint={k[4]} hot={k[5]} />)}</div>
+
+        {quick && (
+          <section className="cd qa" aria-label="Ibikorwa byihuse">
+            <h3>Ibikorwa byihuse</h3>
+            <div>{quick.map(a => <Link key={a[0]} to={a[0]}><Icon n={a[1]} size={15} />{a[2]}</Link>)}</div>
+          </section>
+        )}
+
+        <div className="dx-cols">
+          <section className="cd">
+            <header className="cd-h"><h3>Gukora</h3>{todo.length > 0 && <span className="badge">{todo.length}</span>}</header>
+            {todo.length ? (
+              <ul className="todo">
+                {todo.slice(0, 5).map(t => (
+                  <li key={t.key}><Link to={t.to}><span><b>{t.text}</b><small>{t.sub}</small></span><Icon n="chev" size={16} /></Link></li>))}
+                {todo.length > 5 && <li className="more">+{todo.length - 5} ibindi</li>}
+              </ul>
+            ) : <p className="clear"><Icon n="check" size={16} /> Nta kintu gitegereje</p>}
+          </section>
+
+          <div className="dx-side">
+            <Status title="Ibyangombwa" to="/ibyangombwa" rows={[['Gitegereje', n(docs, 'SUBMITTED')], ['Cyagenzuwe', n(docs, 'CELL_VERIFIED')], ['Cyatanzwe', n(docs, 'ISSUED')], ['Cyanzwe', n(docs, 'REJECTED'), 1]]} />
+            <Status title="Ibibazo" to="/ibibazo" rows={[['Ku Mudugudu', n(cs, 'OPEN')], ['Ku Kagari', n(cs, 'ESCALATED_TO_CELL')], ['Ku Murenge', n(cs, 'ESCALATED_TO_SECTOR')], ['Byakemuwe', n(cs, 'RESOLVED')]]} />
+          </div>
+        </div>
+
+        {overview && <section className="cd"><header className="cd-h"><h3>{overview[0]}</h3></header>{overview[1]}</section>}
+
+        {feed.length > 0 && (
+          <section className="cd">
+            <header className="cd-h"><h3>Bya vuba</h3>{role === 'SUPER_ADMIN' && <Link to="/audit">Byose</Link>}</header>
+            <ul className="feed">{feed.map(a => <li key={a.id}><span>{a.text}</span><time>{a.at.slice(5)}</time></li>)}</ul>
+          </section>
+        )}
+      </div>
+    </Page>
+  )
 }
