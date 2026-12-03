@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: umc
+      POSTGRES_PASSWORD: umc
+      POSTGRES_DB: umc
+      TZ: Africa/Kigali
+    ports: ["5432:5432"]
+    volumes: [umc_pgdata:/var/lib/postgresql/data]
+volumes:
+  umc_pgdata:
