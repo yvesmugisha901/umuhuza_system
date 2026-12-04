@@ -37,7 +37,7 @@ const cap = s => s[0].toUpperCase() + s.slice(1)
 
 // Starting state. Only the unit structure (sector, cells, villages) and the permission table are kept:
 // the pages use them to look up parent cells, and the API replaces the units after login.
-// Every record list starts empty, so no demo data is shown.
+// Residents, moves, incoming and cases are loaded from the API after login. Documents are still local.
 function seed() {
   const units = [{ id: 'gisozi', type: 'SECTOR', name: 'Gisozi' }]
   Object.entries(CELLS).forEach(([c, vs]) => {
@@ -77,6 +77,14 @@ const toUnits = list => {
     parentId: by[u.parentId] ? idOf(by[u.parentId]) : u.parent ? slug(u.parent.name) : undefined,
   }))
 }
+
+// API records -> the shapes the pages already use.
+// L(apiId) turns a real unit id into the page id (slug for sector/cell/village, the real id for isibo).
+const day = d => (d ? String(d).slice(0, 10) : '')
+const toResident = (r, L) => ({ id: r.id, name: r.fullName, nid: r.nid || '', phone: r.phone || '', dob: day(r.dob), sex: r.sex || '', marital: r.marital || '', household: r.household || '', cellId: L(r.cellId), villageId: L(r.villageId), isiboId: r.isiboId || null, status: r.status, deleteRequested: r.deleteRequested })
+const toMove = (m, L) => ({ id: m.id, name: m.fullName, type: m.type, villageId: L(m.villageId), cellId: L(m.cellId), isiboId: m.isiboId || null, date: day(m.date), place: m.place || '' })
+const toIncoming = (i, L) => ({ id: i.id, name: i.fullName, phone: i.phone || '', villageId: L(i.villageId), cellId: L(i.cellId), isiboId: i.isiboId || null, date: day(i.date), from: i.fromPlace || '—', reason: i.reason || '—', status: i.status, note: i.note || '' })
+const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text, events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
 
 // Old front-end permission keys -> real backend permission codes (any one is enough).
 const API_PERM = {
@@ -132,16 +140,30 @@ export function AppProvider({ children }) {
   // Local audit log, only for the pages that are still mock. The real audit log is written by the API.
   const log = (action, text, rec = {}) => set('audit', a => [{ id: uid('a'), at: TODAY + ' ' + new Date().toTimeString().slice(0, 5), user: user.name, role: user.role, action, unit: rec.villageId || user.unitId, text, villageId: rec.villageId || (user.role === 'VILLAGE' ? user.unitId : ''), cellId: rec.cellId || (user.role === 'CELL' ? user.unitId : '') }, ...a])
 
+  // Loads units, users and every record list. Pages call reload() after each save.
   const loadCore = useCallback(async u => {
     if (u.mustChangePassword) return // the API refuses everything else until the password is changed
     try {
       const hp = c => u.permissions.includes(c)
       const [units, users] = await Promise.all([hp('unit.view') ? listAll('/units') : null, hp('user.view') ? listAll('/users') : null])
-      setDb(d => ({ ...d, ...(units && { units: toUnits(units) }), ...(users && { users: users.map(toUser) }) }))
+      const ul = units ? toUnits(units) : null
+      const local = ul ? Object.fromEntries(ul.map(x => [x.apiId, x.id])) : {}
+      const L = id => (id ? local[id] ?? id : id)
+      const safe = p => listAll(p).catch(() => null) // a missing record list must not block login
+      const [res, mv, inc, cs] = await Promise.all([safe('/residents'), safe('/moves'), safe('/incoming'), safe('/cases')])
+      setDb(d => ({
+        ...d,
+        ...(ul && { units: ul }),
+        ...(users && { users: users.map(toUser) }),
+        ...(res && { residents: res.map(r => toResident(r, L)) }),
+        ...(mv && { moves: mv.map(m => toMove(m, L)) }),
+        ...(inc && { incoming: inc.map(i => toIncoming(i, L)) }),
+        ...(cs && { cases: cs.map(c => toCase(c, L)) }),
+      }))
     } catch { /* pages show their own errors */ }
   }, [])
 
-  // Units are loaded BEFORE the user is set, so no page renders with a half-empty unit list.
+  // Units and records are loaded BEFORE the user is set, so no page renders with a half-empty list.
   useEffect(() => {
     setAuthLostHandler(() => setUser(null))
     api('/me').then(async r => { const u = toUser(r.user); await loadCore(u); setUser(u) }).catch(() => {}).finally(() => setLoading(false))
