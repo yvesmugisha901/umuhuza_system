@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../lib/store.jsx'
-import { post } from '../lib/api.js'
+import { postForm, post, openFile } from '../lib/api.js'
 import { Page, Field, Table, downloadCSV } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 
@@ -11,6 +11,9 @@ const ORDER = ['ISIBO', 'VILLAGE', 'CELL', 'SECTOR']
 const NAME = { ISIBO: 'Isibo', VILLAGE: 'Umudugudu', CELL: 'Akagari', SECTOR: 'Umurenge' }
 const AT_STATUS = { ESCALATED_TO_VILLAGE: 'VILLAGE', ESCALATED_TO_CELL: 'CELL', ESCALATED_TO_SECTOR: 'SECTOR' }
 const CATEGORIES = ['Amakimbirane', 'Umutekano', 'Ubuzima', 'Ubutaka', 'Ibindi']
+const KIND = { SUPPORT: 'Inyandiko ishyigikira', RESOLVED: 'Inyandiko yo gukemura' }
+const ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'
+const fmt = e => (e.details?.[0] ? `${e.message}: ${e.details[0].message}` : e.message)
 
 // Which level currently holds the case (null when resolved).
 export const caseLevel = c => c.status === 'RESOLVED' ? null : c.status === 'OPEN' ? (c.origin || 'VILLAGE') : AT_STATUS[c.status]
@@ -20,6 +23,7 @@ export function Cases() {
   const role = user.role
   const [tab, setTab] = useState('todo'), [q, setQ] = useState(''), [sel, setSel] = useState(null), [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false), [f, setF] = useState({ resident: '', category: CATEGORIES[0], text: '' })
+  const [cf, setCf] = useState(null), [note, setNote] = useState(''), [rf, setRf] = useState(null), [k, setK] = useState(0)
 
   const all = scope(db.cases), people = scope(db.residents).filter(r => r.status === 'ACTIVE')
   const mine = c => c.status !== 'RESOLVED' && caseLevel(c) === role && can('case.resolve')
@@ -28,57 +32,53 @@ export function Cases() {
   const tabs = [['todo', 'Gukora'], ['all', 'Byose'], ['done', 'Byakemuwe']]
   const cur = all.find(c => c.id === sel)
 
+  const reset = () => { setNote(''); setRf(null); setK(n => n + 1) }
+  const pickFile = (e, set) => {
+    const file = e.target.files[0]
+    if (file && file.size > 3 * 1024 * 1024) { say('Dosiye irenze 3 MB.', 'bad'); e.target.value = ''; return set(null) }
+    set(file || null)
+  }
   const run = async (fn, msg) => {
     setBusy(true)
-    try { await fn(); await reload(); say(msg) } catch (e) { say(e.message, 'bad') } finally { setBusy(false) }
+    try { await fn(); await reload(); say(msg); reset() } catch (e) { say(fmt(e), 'bad') } finally { setBusy(false) }
   }
-  const escalate = c => {
-    const to = ORDER[ORDER.indexOf(caseLevel(c)) + 1]
-    if (!to) return
-    const note = window.prompt('Impamvu yo kohereza ku ' + NAME[to] + ' (si ngombwa):')
-    if (note === null) return
-    run(() => post(`/cases/${c.id}/escalate`, { note: note.trim() || null }), 'Cyoherejwe ku ' + NAME[to])
-  }
-  const resolve = c => {
-    const note = window.prompt('Uko cyakemuwe (si ngombwa):')
-    if (note === null) return
-    run(() => post(`/cases/${c.id}/resolve`, { note: note.trim() || null }), 'Cyakemuwe')
-  }
+  const upOf = c => ORDER[ORDER.indexOf(caseLevel(c)) + 1]
+  const escalate = c => run(() => post(`/cases/${c.id}/escalate`, { note: note.trim() || null }), 'Cyoherejwe ku ' + NAME[upOf(c)])
+  const resolve = c => run(() => {
+    const b = new FormData(); if (note.trim()) b.append('note', note.trim()); if (rf) b.append('file', rf)
+    return postForm(`/cases/${c.id}/resolve`, b)
+  }, 'Cyakemuwe')
 
   const create = async e => {
     e.preventDefault()
     if (!f.resident || !f.text.trim()) return say('Hitamo umuturage wandike ikibazo.', 'bad')
     setBusy(true)
     try {
-      await post('/cases', { residentId: f.resident, category: f.category, text: f.text.trim() })
+      const b = new FormData()
+      b.append('residentId', f.resident); b.append('category', f.category); b.append('text', f.text.trim()); if (cf) b.append('file', cf)
+      await postForm('/cases', b)
       await reload(); say('Ikibazo cyabitswe.')
-      setOpen(false); setF({ resident: '', category: CATEGORIES[0], text: '' }); setTab('all')
-    } catch (e2) { say(e2.details?.[0] ? `${e2.message}: ${e2.details[0].message}` : e2.message, 'bad') } finally { setBusy(false) }
+      setOpen(false); setF({ resident: '', category: CATEGORIES[0], text: '' }); setCf(null); setTab('all')
+    } catch (e2) { say(fmt(e2), 'bad') } finally { setBusy(false) }
   }
 
   const where = c => {
-    const lv = caseLevel(c), k = lv ? ORDER.indexOf(lv) : ORDER.length
+    const lv = caseLevel(c), n = lv ? ORDER.indexOf(lv) : ORDER.length
     return (
       <span className="where">
-        <span className="dc-steps" aria-hidden="true">{ORDER.map((l, i) => <i key={l} title={NAME[l]} className={i < k ? 'done' : i === k ? 'now' : ''} />)}</span>
+        <span className="dc-steps" aria-hidden="true">{ORDER.map((l, i) => <i key={l} title={NAME[l]} className={i < n ? 'done' : i === n ? 'now' : ''} />)}</span>
         <span className={mine(c) ? 'me' : ''}>{lv ? NAME[lv] : 'Cyakemuwe'}</span>
       </span>
     )
   }
-  const acts = c => {
-    const stop = fn => e => { e.stopPropagation(); fn() }
-    if (!mine(c)) return null
-    const up = ORDER[ORDER.indexOf(caseLevel(c)) + 1]
-    return (
-      <span className="acts">
-        {up && <button className="ic" disabled={busy} title="Ohereza hejuru" aria-label="Ohereza hejuru" onClick={stop(() => escalate(c))}><Icon n="up" size={15} /></button>}
-        <button className="ic ok" disabled={busy} title="Cyakemuwe" aria-label="Cyakemuwe" onClick={stop(() => resolve(c))}><Icon n="check" size={15} /></button>
-      </span>
-    )
-  }
+  const acts = c => mine(c) && (
+    <span className="acts">
+      <button className="mini" onClick={e => { e.stopPropagation(); setSel(c.id); reset() }}>Fungura</button>
+    </span>
+  )
 
   return (
-    <Page title="Ibibazo" sub="Kwakira, kohereza no gukemura" actions={full('case.write') && (
+    <Page title="Ibibazo" sub="Kemura cyangwa ohereza hejuru" actions={full('case.write') && (
       <button className="primary ibtn" onClick={() => setOpen(!open)}><Icon n="plus" size={16} /> Andika ikibazo</button>)}>
       {open && (
         <form className="cd dc-new" onSubmit={create}>
@@ -87,19 +87,21 @@ export function Cases() {
           <Field label="Icyiciro"><select value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
             {CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Ikibazo"><input value={f.text} onChange={e => setF({ ...f, text: e.target.value })} /></Field>
+          <Field label="Inyandiko ishyigikira (si ngombwa)"><input type="file" accept={ACCEPT} onChange={e => pickFile(e, setCf)} /></Field>
+          <p className="hint">PDF, JPG cyangwa PNG, itarenze 3 MB.</p>
           <div className="row"><button className="primary" disabled={busy}>{busy ? 'Biraje…' : 'Bika'}</button><button type="button" onClick={() => setOpen(false)}>Hagarika</button></div>
         </form>
       )}
 
       <div className="bar">
         <div className="seg" role="tablist">
-          {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}<span>{lists[k].length}</span></button>)}
+          {tabs.map(([key, l]) => <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{l}<span>{lists[key].length}</span></button>)}
         </div>
         <input className="bar-q" value={q} onChange={e => setQ(e.target.value)} placeholder="Shakisha" aria-label="Shakisha" />
       </div>
 
       <section className="cd flush">
-        <Table sel={sel} onRow={c => setSel(c.id)} rows={rows} empty={tab === 'todo' ? 'Nta cyo gukora.' : 'Nta bibazo.'} cols={[
+        <Table sel={sel} onRow={c => { setSel(c.id); reset() }} rows={rows} empty={tab === 'todo' ? 'Nta cyo gukora.' : 'Nta bibazo.'} cols={[
           ['Umuturage', c => <b>{c.resident}</b>],
           ['Icyiciro', c => c.category || '—'],
           ['Ikibazo', c => c.text],
@@ -115,7 +117,22 @@ export function Cases() {
         <section className="cd detail">
           <header className="cd-h"><h3>Amateka</h3><button className="mini" onClick={() => setSel(null)}>Funga</button></header>
           <p>{cur.text}</p>
+          {(cur.files || []).length > 0 && (
+            <div className="row">{cur.files.map(a => (
+              <button key={a.id} className="mini" onClick={() => openFile(`/cases/files/${a.id}`).catch(e => say(fmt(e), 'bad'))}>{KIND[a.kind] || 'Dosiye'}: {a.fileName}</button>
+            ))}</div>
+          )}
           <ol>{cur.events.map((e, i) => <li key={i}>{e[0]} · {NAME[e[1]] || e[1]} · {e[2]}{e[3] ? ' · ' + e[3] : ''}</li>)}</ol>
+          {mine(cur) && (
+            <div className="rej" key={k} style={{ flexWrap: 'wrap' }}>
+              <input value={note} onChange={e => setNote(e.target.value)} placeholder="Icyo wongeraho (si ngombwa)" />
+              <label className="muted">Inyandiko yo gukemura (si ngombwa) <input type="file" accept={ACCEPT} onChange={e => pickFile(e, setRf)} /></label>
+              <div className="row">
+                <button className="primary" disabled={busy} onClick={() => resolve(cur)}>Kemura</button>
+                {upOf(cur) && <button disabled={busy} onClick={() => escalate(cur)}>Ohereza hejuru</button>}
+              </div>
+            </div>
+          )}
         </section>
       )}
     </Page>
@@ -123,7 +140,7 @@ export function Cases() {
 }
 
 /* ======================= Raporo (reports) ======================= */
-const ST = { SUBMITTED: 'Gitegereje', CELL_VERIFIED: 'Cyagenzuwe', ISSUED: 'Cyatanzwe', REJECTED: 'Cyanzwe', VERIFIED: 'Cyagenzuwe', OPEN: 'Gifunguye', ESCALATED_TO_VILLAGE: 'Ku Mudugudu', ESCALATED_TO_CELL: 'Ku Kagari', ESCALATED_TO_SECTOR: 'Ku Murenge', RESOLVED: 'Cyakemuwe' }
+const ST = { SUBMITTED: 'Gitegereje', ISSUED: 'Cyatanzwe', REJECTED: 'Cyanzwe', VERIFIED: 'Cyagenzuwe', OPEN: 'Gifunguye', ESCALATED_TO_VILLAGE: 'Ku Mudugudu', ESCALATED_TO_CELL: 'Ku Kagari', ESCALATED_TO_SECTOR: 'Ku Murenge', RESOLVED: 'Cyakemuwe' }
 const TYPES = [['residents', 'Abaturage'], ['incoming', 'Abinjiye'], ['documents', 'Ibyangombwa'], ['cases', 'Ibibazo']]
 
 export function Reports() {
@@ -151,7 +168,7 @@ export function Reports() {
       <button className="ibtn primary" onClick={() => window.print()}><Icon n="print" size={18} /> PDF</button></>)}>
       <div className="bar">
         <div className="seg" role="tablist">
-          {TYPES.map(([k, l]) => <button key={k} role="tab" aria-selected={type === k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{l}</button>)}
+          {TYPES.map(([key, l]) => <button key={key} role="tab" aria-selected={type === key} className={type === key ? 'on' : ''} onClick={() => setType(key)}>{l}</button>)}
         </div>
         <div className="rp-filters">
           <select value={cf} onChange={e => { setCf(e.target.value); setVf('') }} disabled={fixedCell} aria-label="Akagari">

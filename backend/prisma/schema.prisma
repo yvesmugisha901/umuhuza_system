@@ -197,6 +197,7 @@ model CaseRecord {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
   events       CaseEvent[]
+  attachments  Attachment[]
 
   @@index([cellId])
   @@index([villageId])
@@ -231,6 +232,8 @@ model DocumentRequest {
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   events       DocumentEvent[]
+  currentLevel String       @default("VILLAGE")
+  attachments  Attachment[]
 
   @@index([cellId])
   @@index([villageId])
@@ -248,4 +251,21 @@ model DocumentEvent {
   at      DateTime        @default(now())
 
   @@index([docId])
+}
+model Attachment {
+  id           String           @id @default(cuid())
+  docId        String?
+  doc          DocumentRequest? @relation(fields: [docId], references: [id], onDelete: Cascade)
+  caseId       String?
+  kase         CaseRecord?      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  kind         String           @default("SUPPORT")
+  fileName     String
+  mime         String
+  size         Int
+  data         Bytes
+  uploadedById String?
+  createdAt    DateTime         @default(now())
+
+  @@index([docId])
+  @@index([caseId])
 }

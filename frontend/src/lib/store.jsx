@@ -85,15 +85,14 @@ const day = d => (d ? String(d).slice(0, 10) : '')
 const toResident = (r, L) => ({ id: r.id, name: r.fullName, nid: r.nid || '', phone: r.phone || '', dob: day(r.dob), sex: r.sex || '', marital: r.marital || '', household: r.household || '', cellId: L(r.cellId), villageId: L(r.villageId), isiboId: r.isiboId || null, status: r.status, deleteRequested: r.deleteRequested })
 const toMove = (m, L) => ({ id: m.id, name: m.fullName, type: m.type, villageId: L(m.villageId), cellId: L(m.cellId), isiboId: m.isiboId || null, date: day(m.date), place: m.place || '' })
 const toIncoming = (i, L) => ({ id: i.id, name: i.fullName, phone: i.phone || '', villageId: L(i.villageId), cellId: L(i.cellId), isiboId: i.isiboId || null, date: day(i.date), from: i.fromPlace || '—', reason: i.reason || '—', status: i.status, note: i.note || '' })
-const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text, events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
+const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text,files: c.attachments || [], events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
 const LVN = { ISIBO: 'Isibo', VILLAGE: 'Umudugudu', CELL: 'Akagari', SECTOR: 'Umurenge' }
-const toDoc = (d, L) => ({ id: d.id, ref: d.ref, type: d.type, issuer: d.issuer, resident: d.residentName, residentId: d.residentId, villageId: L(d.villageId), cellId: L(d.cellId), isiboId: d.isiboId || null, date: day(d.createdAt), status: d.status, history: (d.events || []).map(e => `${e.action} · ${LVN[e.level] || e.level}${e.note ? ' · ' + e.note : ''}`) })
-
+const toDoc = (d, L) => ({ id: d.id, ref: d.ref, type: d.type, resident: d.residentName, residentId: d.residentId, villageId: L(d.villageId), cellId: L(d.cellId), isiboId: d.isiboId || null, date: day(d.createdAt), status: d.status, currentLevel: d.currentLevel, note: d.note || '', files: d.attachments || [], history: (d.events || []).map(e => `${e.action} · ${LVN[e.level] || e.level}${e.note ? ' · ' + e.note : ''}`) })
 // Old front-end permission keys -> real backend permission codes (any one is enough).
 const API_PERM = {
   'resident.write': ['resident.create', 'resident.update'], 'resident.delete': ['resident.delete_request', 'resident.delete_approve'],
   'move.write': ['move.create'], 'incoming.verify': ['incoming.verify'],
-  'doc.request': ['document.create'], 'doc.verify': ['document.verify'], 'doc.approve': ['document.approve'],
+  'doc.request': ['document.create'], 'doc.verify': ['document.verify'], 'doc.approve': ['document.approve'],'doc.process': ['document.process'],
   'case.write': ['case.create'], 'case.resolve': ['case.resolve', 'case.escalate'],
   'report.view': ['report.view'], 'report.export': ['report.export'],
   backup: ['backup.manage'], users: ['user.view'], units: ['unit.view'], roles: ['role.view'], settings: ['settings.manage'], audit: ['audit.view'],
