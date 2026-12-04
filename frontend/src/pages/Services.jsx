@@ -1,24 +1,24 @@
 import { useState } from 'react'
-import { useApp, uid, TODAY } from '../lib/store.jsx'
+import { useApp } from '../lib/store.jsx'
+import { post } from '../lib/api.js'
 import { Page, Field, Table, downloadCSV } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 
 /* ======================= Ibibazo (cases) ======================= */
 // A case sits with one level at a time: Isibo -> Umudugudu -> Akagari -> Umurenge.
-// OPEN means "still with the level that wrote it" (c.origin). Cases without origin belong to the village.
+// OPEN means "still with the level that wrote it" (c.origin).
 const ORDER = ['ISIBO', 'VILLAGE', 'CELL', 'SECTOR']
 const NAME = { ISIBO: 'Isibo', VILLAGE: 'Umudugudu', CELL: 'Akagari', SECTOR: 'Umurenge' }
 const AT_STATUS = { ESCALATED_TO_VILLAGE: 'VILLAGE', ESCALATED_TO_CELL: 'CELL', ESCALATED_TO_SECTOR: 'SECTOR' }
-const UP = { ISIBO: 'ESCALATED_TO_VILLAGE', VILLAGE: 'ESCALATED_TO_CELL', CELL: 'ESCALATED_TO_SECTOR' }
 const CATEGORIES = ['Amakimbirane', 'Umutekano', 'Ubuzima', 'Ubutaka', 'Ibindi']
 
 // Which level currently holds the case (null when resolved).
 export const caseLevel = c => c.status === 'RESOLVED' ? null : c.status === 'OPEN' ? (c.origin || 'VILLAGE') : AT_STATUS[c.status]
 
 export function Cases() {
-  const { user, db, set, scope, unit, full, can, log, say } = useApp()
+  const { user, db, scope, unit, full, can, reload, say } = useApp()
   const role = user.role
-  const [tab, setTab] = useState('todo'), [q, setQ] = useState(''), [sel, setSel] = useState(null)
+  const [tab, setTab] = useState('todo'), [q, setQ] = useState(''), [sel, setSel] = useState(null), [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false), [f, setF] = useState({ resident: '', category: CATEGORIES[0], text: '' })
 
   const all = scope(db.cases), people = scope(db.residents).filter(r => r.status === 'ACTIVE')
@@ -28,36 +28,32 @@ export function Cases() {
   const tabs = [['todo', 'Gukora'], ['all', 'Byose'], ['done', 'Byakemuwe']]
   const cur = all.find(c => c.id === sel)
 
-  const upd = (c, fn, action, msg) => {
-    set('cases', l => l.map(x => x.id === c.id ? fn(x) : x))
-    log(action, msg + ' · ' + c.text, c); say(msg)
+  const run = async (fn, msg) => {
+    setBusy(true)
+    try { await fn(); await reload(); say(msg) } catch (e) { say(e.message, 'bad') } finally { setBusy(false) }
   }
   const escalate = c => {
-    const from = caseLevel(c), to = ORDER[ORDER.indexOf(from) + 1]
+    const to = ORDER[ORDER.indexOf(caseLevel(c)) + 1]
     if (!to) return
     const note = window.prompt('Impamvu yo kohereza ku ' + NAME[to] + ' (si ngombwa):')
     if (note === null) return
-    upd(c, x => ({ ...x, status: UP[from], events: [...x.events, ['Cyoherejwe', NAME[to], TODAY, note.trim()]] }), 'ESCALATE', 'Cyoherejwe ku ' + NAME[to])
+    run(() => post(`/cases/${c.id}/escalate`, { note: note.trim() || null }), 'Cyoherejwe ku ' + NAME[to])
   }
   const resolve = c => {
     const note = window.prompt('Uko cyakemuwe (si ngombwa):')
     if (note === null) return
-    upd(c, x => ({ ...x, status: 'RESOLVED', events: [...x.events, ['Cyakemuwe', NAME[role], TODAY, note.trim()]] }), 'RESOLVE', 'Cyakemuwe')
+    run(() => post(`/cases/${c.id}/resolve`, { note: note.trim() || null }), 'Cyakemuwe')
   }
 
-  const create = e => {
+  const create = async e => {
     e.preventDefault()
-    const r = people.find(p => p.id === f.resident)
-    if (!r || !f.text.trim()) return say('Hitamo umuturage wandike ikibazo.', 'bad')
-    const origin = ORDER.includes(role) ? role : 'VILLAGE'
-    const n = {
-      id: uid('c'), resident: r.name, villageId: r.villageId, cellId: r.cellId,
-      isiboId: r.isiboId || (role === 'ISIBO' ? user.unitId : null),
-      origin, category: f.category, date: TODAY, status: 'OPEN', text: f.text.trim(),
-      events: [['Cyandikwe', NAME[origin], TODAY, '']],
-    }
-    set('cases', l => [n, ...l]); log('CREATE', 'Ikibazo: ' + n.text, r); say('Ikibazo cyabitswe.')
-    setOpen(false); setF({ resident: '', category: CATEGORIES[0], text: '' }); setTab('all'); setSel(n.id)
+    if (!f.resident || !f.text.trim()) return say('Hitamo umuturage wandike ikibazo.', 'bad')
+    setBusy(true)
+    try {
+      await post('/cases', { residentId: f.resident, category: f.category, text: f.text.trim() })
+      await reload(); say('Ikibazo cyabitswe.')
+      setOpen(false); setF({ resident: '', category: CATEGORIES[0], text: '' }); setTab('all')
+    } catch (e2) { say(e2.details?.[0] ? `${e2.message}: ${e2.details[0].message}` : e2.message, 'bad') } finally { setBusy(false) }
   }
 
   const where = c => {
@@ -72,10 +68,11 @@ export function Cases() {
   const acts = c => {
     const stop = fn => e => { e.stopPropagation(); fn() }
     if (!mine(c)) return null
+    const up = ORDER[ORDER.indexOf(caseLevel(c)) + 1]
     return (
       <span className="acts">
-        {UP[caseLevel(c)] && <button className="ic" title="Ohereza hejuru" aria-label="Ohereza hejuru" onClick={stop(() => escalate(c))}><Icon n="up" size={15} /></button>}
-        <button className="ic ok" title="Cyakemuwe" aria-label="Cyakemuwe" onClick={stop(() => resolve(c))}><Icon n="check" size={15} /></button>
+        {up && <button className="ic" disabled={busy} title="Ohereza hejuru" aria-label="Ohereza hejuru" onClick={stop(() => escalate(c))}><Icon n="up" size={15} /></button>}
+        <button className="ic ok" disabled={busy} title="Cyakemuwe" aria-label="Cyakemuwe" onClick={stop(() => resolve(c))}><Icon n="check" size={15} /></button>
       </span>
     )
   }
@@ -90,7 +87,7 @@ export function Cases() {
           <Field label="Icyiciro"><select value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
             {CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Ikibazo"><input value={f.text} onChange={e => setF({ ...f, text: e.target.value })} /></Field>
-          <div className="row"><button className="primary">Bika</button><button type="button" onClick={() => setOpen(false)}>Hagarika</button></div>
+          <div className="row"><button className="primary" disabled={busy}>{busy ? 'Biraje…' : 'Bika'}</button><button type="button" onClick={() => setOpen(false)}>Hagarika</button></div>
         </form>
       )}
 
@@ -118,7 +115,7 @@ export function Cases() {
         <section className="cd detail">
           <header className="cd-h"><h3>Amateka</h3><button className="mini" onClick={() => setSel(null)}>Funga</button></header>
           <p>{cur.text}</p>
-          <ol>{cur.events.map((e, i) => <li key={i}>{e[0]} · {e[1]} · {e[2]}{e[3] ? ' · ' + e[3] : ''}</li>)}</ol>
+          <ol>{cur.events.map((e, i) => <li key={i}>{e[0]} · {NAME[e[1]] || e[1]} · {e[2]}{e[3] ? ' · ' + e[3] : ''}</li>)}</ol>
         </section>
       )}
     </Page>

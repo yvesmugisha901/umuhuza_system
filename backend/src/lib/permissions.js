@@ -67,23 +67,24 @@ export const DEFAULT_MATRIX = {
     ...READ, 'report.export',
     'resident.create', 'resident.update', 'resident.delete_request', 'household.manage',
     'move.create', 'incoming.verify', 'document.verify',
-    'case.create', 'case.escalate',
+    'case.create', 'case.escalate', 'case.resolve',
     'user.view', 'user.reset_password', 'unit.view',
   ],
   VILLAGE: [
     ...READ,
     'resident.create', 'resident.update', 'resident.delete_request', 'household.manage',
     'move.create', 'incoming.create', 'document.create',
-    'case.create', 'case.escalate',
+    'case.create', 'case.escalate', 'case.resolve',
     'unit.view',
   ],
   // Lowest level: registers residents and raises cases and document requests.
   // No deletion requests and no report export: the village reviews and escalates.
+  // A case the isibo settles itself can be resolved here; otherwise it is escalated.
   ISIBO: [
     ...READ,
     'resident.create', 'resident.update', 'household.manage',
     'move.create', 'incoming.create', 'document.create',
-    'case.create', 'case.escalate',
+    'case.create', 'case.escalate', 'case.resolve',
     'unit.view',
   ],
 };

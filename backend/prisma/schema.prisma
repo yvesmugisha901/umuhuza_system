@@ -122,3 +122,96 @@ model AuditLog {
   @@index([villageId])
   @@index([action])
 }
+model Resident {
+  id              String    @id @default(cuid())
+  fullName        String
+  nid             String?   @unique
+  phone           String?
+  dob             DateTime? @db.Date
+  sex             String?
+  marital         String?
+  household       String?
+  cellId          String
+  villageId       String
+  isiboId         String?
+  status          String    @default("ACTIVE")
+  deleteRequested Boolean   @default(false)
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([cellId])
+  @@index([villageId])
+  @@index([isiboId])
+}
+
+model MoveRecord {
+  id          String   @id @default(cuid())
+  fullName    String
+  type        String
+  date        DateTime @db.Date
+  place       String?
+  cellId      String
+  villageId   String
+  isiboId     String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([cellId])
+  @@index([villageId])
+  @@index([isiboId])
+}
+
+model IncomingRecord {
+  id          String   @id @default(cuid())
+  fullName    String
+  phone       String?
+  date        DateTime @db.Date
+  fromPlace   String?
+  reason      String?
+  status      String   @default("SUBMITTED")
+  note        String?
+  cellId      String
+  villageId   String
+  isiboId     String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([cellId])
+  @@index([villageId])
+  @@index([isiboId])
+}
+
+model CaseRecord {
+  id           String      @id @default(cuid())
+  residentId   String?
+  residentName String
+  category     String?
+  text         String
+  status       String      @default("OPEN")
+  origin       String      @default("VILLAGE")
+  cellId       String
+  villageId    String
+  isiboId      String?
+  createdById  String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  events       CaseEvent[]
+
+  @@index([cellId])
+  @@index([villageId])
+  @@index([isiboId])
+}
+
+model CaseEvent {
+  id      String     @id @default(cuid())
+  caseId  String
+  parent  CaseRecord @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  action  String
+  level   String
+  note    String?
+  byId    String?
+  at      DateTime   @default(now())
+
+  @@index([caseId])
+}
