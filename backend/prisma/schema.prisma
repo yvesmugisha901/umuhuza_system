@@ -215,3 +215,37 @@ model CaseEvent {
 
   @@index([caseId])
 }
+model DocumentRequest {
+  id           String          @id @default(cuid())
+  ref          String          @unique
+  type         String
+  issuer       String          @default("SECTOR")
+  residentId   String?
+  residentName String
+  status       String          @default("SUBMITTED")
+  note         String?
+  cellId       String
+  villageId    String
+  isiboId      String?
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  events       DocumentEvent[]
+
+  @@index([cellId])
+  @@index([villageId])
+  @@index([isiboId])
+}
+
+model DocumentEvent {
+  id      String          @id @default(cuid())
+  docId   String
+  parent  DocumentRequest @relation(fields: [docId], references: [id], onDelete: Cascade)
+  action  String
+  level   String
+  note    String?
+  byId    String?
+  at      DateTime        @default(now())
+
+  @@index([docId])
+}

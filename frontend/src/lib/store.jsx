@@ -37,7 +37,8 @@ const cap = s => s[0].toUpperCase() + s.slice(1)
 
 // Starting state. Only the unit structure (sector, cells, villages) and the permission table are kept:
 // the pages use them to look up parent cells, and the API replaces the units after login.
-// Residents, moves, incoming and cases are loaded from the API after login. Documents are still local.
+// Residents, moves, incoming, cases and documents are loaded from the API after login.
+// Only the settings (document types, reasons), backups and the local audit log are still local.
 function seed() {
   const units = [{ id: 'gisozi', type: 'SECTOR', name: 'Gisozi' }]
   Object.entries(CELLS).forEach(([c, vs]) => {
@@ -85,6 +86,8 @@ const toResident = (r, L) => ({ id: r.id, name: r.fullName, nid: r.nid || '', ph
 const toMove = (m, L) => ({ id: m.id, name: m.fullName, type: m.type, villageId: L(m.villageId), cellId: L(m.cellId), isiboId: m.isiboId || null, date: day(m.date), place: m.place || '' })
 const toIncoming = (i, L) => ({ id: i.id, name: i.fullName, phone: i.phone || '', villageId: L(i.villageId), cellId: L(i.cellId), isiboId: i.isiboId || null, date: day(i.date), from: i.fromPlace || '—', reason: i.reason || '—', status: i.status, note: i.note || '' })
 const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text, events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
+const LVN = { ISIBO: 'Isibo', VILLAGE: 'Umudugudu', CELL: 'Akagari', SECTOR: 'Umurenge' }
+const toDoc = (d, L) => ({ id: d.id, ref: d.ref, type: d.type, issuer: d.issuer, resident: d.residentName, residentId: d.residentId, villageId: L(d.villageId), cellId: L(d.cellId), isiboId: d.isiboId || null, date: day(d.createdAt), status: d.status, history: (d.events || []).map(e => `${e.action} · ${LVN[e.level] || e.level}${e.note ? ' · ' + e.note : ''}`) })
 
 // Old front-end permission keys -> real backend permission codes (any one is enough).
 const API_PERM = {
@@ -150,7 +153,7 @@ export function AppProvider({ children }) {
       const local = ul ? Object.fromEntries(ul.map(x => [x.apiId, x.id])) : {}
       const L = id => (id ? local[id] ?? id : id)
       const safe = p => listAll(p).catch(() => null) // a missing record list must not block login
-      const [res, mv, inc, cs] = await Promise.all([safe('/residents'), safe('/moves'), safe('/incoming'), safe('/cases')])
+      const [res, mv, inc, cs, dc] = await Promise.all([safe('/residents'), safe('/moves'), safe('/incoming'), safe('/cases'), safe('/documents')])
       setDb(d => ({
         ...d,
         ...(ul && { units: ul }),
@@ -159,6 +162,7 @@ export function AppProvider({ children }) {
         ...(mv && { moves: mv.map(m => toMove(m, L)) }),
         ...(inc && { incoming: inc.map(i => toIncoming(i, L)) }),
         ...(cs && { cases: cs.map(c => toCase(c, L)) }),
+        ...(dc && { documents: dc.map(x => toDoc(x, L)) }),
       }))
     } catch { /* pages show their own errors */ }
   }, [])
