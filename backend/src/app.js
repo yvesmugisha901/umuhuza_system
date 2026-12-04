@@ -15,6 +15,7 @@ import residents from './modules/residents.js';
 import moves from './modules/moves.js';
 import incoming from './modules/incoming.js';
 import cases from './modules/cases.js';
+import documents from './modules/documents.js';
 import users from './modules/users.js';
 import roles from './modules/roles.js';
 import auditRoutes from './modules/audit.js';
@@ -53,6 +54,7 @@ app.use('/api/v1/residents', residents);
 app.use('/api/v1/moves', moves);
 app.use('/api/v1/incoming', incoming);
 app.use('/api/v1/cases', cases);
+app.use('/api/v1/documents', documents);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -1,15 +1,18 @@
 import { useState } from 'react'
-import { useApp, uid, TODAY } from '../lib/store.jsx'
+import { useApp } from '../lib/store.jsx'
+import { post } from '../lib/api.js'
 import { Page, Field, Table } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { LV, issuer, route, waitingAt, nextFor, stepOf } from '../lib/docflow.js'
 
+const fmt = e => (e.details?.[0] ? `${e.message}: ${e.details[0].message}` : e.message)
+
 export function Documents() {
-  const { user, db, set, scope, unit, full, log, say } = useApp()
+  const { user, db, scope, unit, full, reload, say } = useApp()
   const role = user.role
   const [tab, setTab] = useState('todo'), [q, setQ] = useState(''), [open, setOpen] = useState(false)
   const [f, setF] = useState({ resident: '', type: '' }), [err, setErr] = useState('')
-  const [sel, setSel] = useState(null), [rej, setRej] = useState('')
+  const [sel, setSel] = useState(null), [rej, setRej] = useState(''), [busy, setBusy] = useState(false)
 
   const docs = scope(db.documents)
   const people = scope(db.residents).filter(r => r.status === 'ACTIVE')
@@ -22,21 +25,23 @@ export function Documents() {
   const tabs = [['todo', 'Gukora'], ['all', 'Byose'], ['done', 'Byatanzwe']]
   const cur = docs.find(d => d.id === sel)
 
-  const move = (d, status, note = '') => {
-    const label = status === 'ISSUED' ? 'Cyatanzwe' : status === 'CELL_VERIFIED' ? 'Cyagenzuwe' : 'Cyanzwe: ' + note
-    set('documents', l => l.map(x => x.id === d.id ? { ...x, status, history: [...x.history, `${label} · ${LV[role]}`] } : x))
-    log(status === 'REJECTED' ? 'REJECT' : 'APPROVE', `${label} ${d.ref}`, d)
-    say(status === 'REJECTED' ? 'Ubusabe bwanzwe.' : 'Byakozwe.'); setRej('')
+  const run = async (fn, msg) => {
+    setBusy(true)
+    try { await fn(); await reload(); say(msg) } catch (e) { say(fmt(e), 'bad') } finally { setBusy(false) }
   }
+  const advance = d => run(() => post(`/documents/${d.id}/advance`), 'Byakozwe.')
+  const reject = (d, note) => run(async () => { await post(`/documents/${d.id}/reject`, { note }); setRej('') }, 'Ubusabe bwanzwe.')
 
-  const create = e => {
+  const create = async e => {
     e.preventDefault()
     const r = people.find(p => p.id === f.resident), t = types.find(x => x[0] === f.type)
     if (!r || !t) return setErr('Hitamo umuturage n’icyangombwa.')
-    const ref = 'UMC-' + String(db.documents.length + 1).padStart(4, '0')
-    set('documents', l => [{ id: uid('d'), ref, type: t[0], issuer: t[2] || 'SECTOR', resident: r.name, villageId: r.villageId, cellId: r.cellId, date: TODAY, status: 'SUBMITTED', history: ['Cyasabwe · ' + LV.VILLAGE] }, ...l])
-    log('CREATE', 'Ubusabe ' + ref, r); say('Ubusabe bwoherejwe: ' + ref)
-    setOpen(false); setErr(''); setF({ resident: '', type: '' }); setTab('all')
+    setBusy(true); setErr('')
+    try {
+      const res = await post('/documents', { residentId: r.id, type: t[0], issuer: t[2] || 'SECTOR' })
+      await reload(); say('Ubusabe bwoherejwe: ' + res.document.ref)
+      setOpen(false); setF({ resident: '', type: '' }); setTab('all')
+    } catch (e2) { setErr(fmt(e2)) } finally { setBusy(false) }
   }
   const chosen = types.find(t => t[0] === f.type)
 
@@ -54,8 +59,8 @@ export function Documents() {
     const a = next(d), stop = fn => e => { e.stopPropagation(); fn() }
     return (
       <span className="acts">
-        {a && <button className="ic ok" title={a === 'ISSUED' ? 'Tanga' : 'Genzura'} aria-label={a === 'ISSUED' ? 'Tanga' : 'Genzura'} onClick={stop(() => move(d, a))}><Icon n="check" size={15} /></button>}
-        {a && <button className="ic" title="Anga" aria-label="Anga" onClick={stop(() => { setSel(d.id); setRej(' ') })}><Icon n="x" size={15} /></button>}
+        {a && <button className="ic ok" disabled={busy} title={a === 'ISSUED' ? 'Tanga' : 'Genzura'} aria-label={a === 'ISSUED' ? 'Tanga' : 'Genzura'} onClick={stop(() => advance(d))}><Icon n="check" size={15} /></button>}
+        {a && <button className="ic" disabled={busy} title="Anga" aria-label="Anga" onClick={stop(() => { setSel(d.id); setRej(' ') })}><Icon n="x" size={15} /></button>}
         {d.status === 'ISSUED' && <button className="ic" title="Capa" aria-label="Capa" onClick={stop(() => window.print())}><Icon n="print" size={15} /></button>}
       </span>
     )
@@ -72,7 +77,7 @@ export function Documents() {
             <option value="">Hitamo…</option>{types.map(t => <option key={t[0]}>{t[0]}</option>)}</select></Field>
           {chosen && <p className="hint">Gitangwa n’{LV[chosen[2] || 'SECTOR']}</p>}
           {err && <p className="err">{err}</p>}
-          <div className="row"><button className="primary">Ohereza</button><button type="button" onClick={() => setOpen(false)}>Hagarika</button></div>
+          <div className="row"><button className="primary" disabled={busy}>{busy ? 'Biraje…' : 'Ohereza'}</button><button type="button" onClick={() => setOpen(false)}>Hagarika</button></div>
         </form>
       )}
 
@@ -102,7 +107,7 @@ export function Documents() {
           {rej && next(cur) && (
             <div className="rej">
               <input autoFocus value={rej.trim() ? rej : ''} onChange={e => setRej(e.target.value || ' ')} placeholder="Impamvu yo kwanga" />
-              <button className="primary" disabled={!rej.trim()} onClick={() => move(cur, 'REJECTED', rej.trim())}>Anga</button>
+              <button className="primary" disabled={busy || rej.trim().length < 3} onClick={() => reject(cur, rej.trim())}>Anga</button>
             </div>
           )}
         </section>
