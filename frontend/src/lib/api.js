@@ -1,4 +1,3 @@
-// NEW FILE -> src/lib/api.js
 import { useEffect, useState } from 'react'
 
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1'
@@ -12,7 +11,9 @@ export const setAuthLostHandler = fn => { authLost = fn }
 
 function raw(path, init = {}) {
   const method = (init.method ?? 'GET').toUpperCase()
-  const headers = { 'Content-Type': 'application/json', ...(init.headers || {}) }
+  // FormData must not get a JSON Content-Type: the browser sets the multipart boundary itself.
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData
+  const headers = { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...(init.headers || {}) }
   if (method !== 'GET') headers['X-UMC-Client'] = 'web' // the backend rejects writes without it
   return fetch(BASE + path, { ...init, method, headers, credentials: 'include' })
 }
@@ -35,6 +36,26 @@ export async function api(path, init = {}) {
 export const post = (path, data) => api(path, { method: 'POST', body: data === undefined ? undefined : JSON.stringify(data) })
 export const patch = (path, data) => api(path, { method: 'PATCH', body: JSON.stringify(data) })
 export const put = (path, data) => api(path, { method: 'PUT', body: JSON.stringify(data) })
+
+// Send a FormData body (file uploads).
+export const postForm = (path, form) => api(path, { method: 'POST', body: form })
+
+// Fetch a protected file with the session cookie and show it in a new tab.
+export async function openFile(path) {
+  const w = window.open('', '_blank') // open now so the popup blocker allows it
+  try {
+    let res = await raw(path)
+    if (res.status === 401) { if (await refresh()) res = await raw(path); else authLost() }
+    if (!res.ok) {
+      const b = await res.json().catch(() => ({}))
+      throw new ApiError(res.status, b.code ?? 'UNKNOWN', b.message ?? 'Request failed', b.details)
+    }
+    const url = URL.createObjectURL(await res.blob())
+    if (w) w.location.href = url
+    else { const a = document.createElement('a'); a.href = url; a.download = ''; a.click() }
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  } catch (e) { w?.close(); throw e }
+}
 
 export const qs = o => {
   const p = new URLSearchParams()

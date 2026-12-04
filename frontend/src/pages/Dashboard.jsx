@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useApp, TODAY, ROLE_LABEL } from '../lib/store.jsx'
 import { Page, Table } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
-import { LV, nextFor } from '../lib/docflow.js'
+import { LV, canAct } from '../lib/docflow.js'
 import { caseLevel } from './Services.jsx'
 
 const Kpi = ({ icon, label, value, to, hint, hot }) => (
@@ -37,7 +37,7 @@ export default function Dashboard() {
   const todo = []
   if (role !== 'SUPER_ADMIN') {
     if (role === 'CELL') pendInc.forEach(i => todo.push({ key: i.id, text: i.name, sub: 'Uwinjiye · ' + unit(i.villageId).name, to: '/abinjiye' }))
-    if (role !== 'ISIBO') docs.filter(d => nextFor(d, role)).forEach(d => todo.push({ key: d.id, text: d.type, sub: d.resident + ' · ' + unit(d.villageId).name, to: '/ibyangombwa' }))
+    if (role !== 'ISIBO') docs.filter(d => canAct(d, role)).forEach(d => todo.push({ key: d.id, text: d.type, sub: d.resident + ' · ' + unit(d.villageId).name, to: '/ibyangombwa' }))
     if (role === 'VILLAGE' || role === 'ISIBO') docs.filter(d => d.status === 'REJECTED').forEach(d => todo.push({ key: d.id, text: d.type + ' (cyanzwe)', sub: d.resident, to: '/ibyangombwa' }))
     openCs.filter(c => caseLevel(c) === role).forEach(c => todo.push({ key: c.id, text: c.text, sub: c.resident + ' · ' + unit(c.villageId).name, to: '/ibibazo' }))
   } else {
@@ -124,7 +124,7 @@ export default function Dashboard() {
           </section>
 
           <div className="dx-side">
-            <Status title="Ibyangombwa" to="/ibyangombwa" rows={[['Gitegereje', n(docs, 'SUBMITTED')], ['Cyagenzuwe', n(docs, 'CELL_VERIFIED')], ['Cyatanzwe', n(docs, 'ISSUED')], ['Cyanzwe', n(docs, 'REJECTED'), 1]]} />
+            <Status title="Ibyangombwa" to="/ibyangombwa" rows={[['Gitegereje', n(docs, 'SUBMITTED')], ['Cyatanzwe', n(docs, 'ISSUED')], ['Cyanzwe', n(docs, 'REJECTED'), 1]]} />
             <Status title="Ibibazo" to="/ibibazo" rows={[['Ku Isibo', atLevel('ISIBO')], ['Ku Mudugudu', atLevel('VILLAGE')], ['Ku Kagari', atLevel('CELL')], ['Ku Murenge', atLevel('SECTOR')], ['Byakemuwe', n(cs, 'RESOLVED')]]} />
           </div>
         </div>
