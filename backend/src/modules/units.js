@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { unitScope, assertUnitInScope } from '../lib/scope.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { audit } from '../lib/audit.js';
 
 const router = Router();
@@ -61,6 +61,7 @@ router.get('/:id', requirePermission('unit.view'), async (req, res) => {
   res.json({ unit: await assertUnitInScope(req.user.scope, req.params.id) });
 });
 
+// Every level has exactly one parent type; only a sector has none.
 const PARENT_TYPE = { CELL: 'SECTOR', VILLAGE: 'CELL', ISIBO: 'VILLAGE' };
 const createSchema = z.object({
   type: z.enum(TYPES),
@@ -71,12 +72,25 @@ const createSchema = z.object({
 router.post('/', requirePermission('unit.manage'), async (req, res) => {
   const body = createSchema.parse(req.body);
   const wantedParent = PARENT_TYPE[body.type];
+
+  if (body.type === 'SECTOR' && req.user.role?.code !== 'SUPER_ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Only the Super Admin can add a sector');
+  }
   if (!wantedParent && body.parentId) throw badRequest('A sector has no parent');
   if (wantedParent) {
     if (!body.parentId) throw badRequest(`A ${body.type.toLowerCase()} needs a parent ${wantedParent.toLowerCase()}`);
     const parent = await assertUnitInScope(req.user.scope, body.parentId);
     if (parent.type !== wantedParent) throw badRequest(`Parent must be a ${wantedParent.toLowerCase()}`);
+    if (parent.isActive === false) throw badRequest('The parent unit is deactivated');
   }
+
+  // The same name may appear under different parents, but not twice under the same one.
+  const dup = await prisma.adminUnit.findFirst({
+    where: { type: body.type, parentId: body.parentId ?? null, name: { equals: body.name, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  if (dup) throw badRequest(`"${body.name}" already exists here`);
+
   const unit = await prisma.adminUnit.create({
     data: { type: body.type, name: body.name, parentId: body.parentId ?? null },
     select,

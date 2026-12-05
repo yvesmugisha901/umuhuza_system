@@ -1,4 +1,3 @@
-// FRONTEND -> frontend/src/pages/Admin.jsx  (complete file, replaces the old one)
 import { Fragment, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApp, uid, ROLES, ROLE_LABEL, TODAY } from '../lib/store.jsx'
@@ -53,15 +52,17 @@ export function Users() {
 
 export function UserForm() {
   const { db, has, reload } = useApp(), nav = useNavigate()
-  const [f, setF] = useState({ name: '', phone: '', email: '', role: 'VILLAGE', cell: '', village: '', isibo: '', pw: 'Umc#' + Math.floor(1000 + Math.random() * 9000) }), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const [f, setF] = useState({ name: '', phone: '', email: '', role: 'VILLAGE', sector: '', cell: '', village: '', isibo: '', pw: 'Umc#' + Math.floor(1000 + Math.random() * 9000) }), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   if (!has('user.create')) return <Page title="Umukoresha mushya"><div className="note">Ntufite uburenganzira bwo gukora konti.</div></Page>
   const s = k => ({ value: f[k], onChange: e => setF({ ...f, [k]: e.target.value }) })
-  const cells = db.units.filter(u => u.type === 'CELL'), vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === f.cell)
+  const sectors = db.units.filter(u => u.type === 'SECTOR')
+  const sec = f.sector || (sectors.length === 1 ? sectors[0].id : '') // a single sector is chosen for you
+  const cells = db.units.filter(u => u.type === 'CELL' && u.parentId === sec), vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === f.cell)
   const isibos = db.units.filter(u => u.type === 'ISIBO' && u.parentId === f.village)
   const cov = t => { const us = db.units.filter(u => u.type === t); return [us.filter(u => db.users.some(x => x.unitId === u.id && x.status === 'ACTIVE')).length, us.length] }
   const save = async e => {
     e.preventDefault()
-    const slugId = f.role === 'ISIBO' ? f.isibo : f.role === 'VILLAGE' ? f.village : f.role === 'CELL' ? f.cell : f.role === 'SECTOR' ? 'gisozi' : null
+    const slugId = f.role === 'ISIBO' ? f.isibo : f.role === 'VILLAGE' ? f.village : f.role === 'CELL' ? f.cell : f.role === 'SECTOR' ? sec : null
     if (!f.name.trim() || !f.phone.trim() || (f.role !== 'SUPER_ADMIN' && !slugId)) return setErr('Amazina, telefoni n’urwego biba ngombwa.')
     if (!/^07\d{8}$/.test(f.phone)) return setErr('Telefoni igomba kuba imibare 10 itangira na 07.')
     if (db.users.some(u => u.phone === f.phone)) return setErr('Iyi telefoni isanzwe ikoreshwa.')
@@ -77,8 +78,8 @@ export function UserForm() {
   return (<Page crumb="Sisitemu yose" title="Umukoresha mushya" sub="Konti n’urwego akoreramo"><div className="grid side"><form className="card form" onSubmit={save}>
     <Field label="Amazina *"><input {...s('name')} /></Field><Field label="Telefoni *"><input {...s('phone')} inputMode="tel" placeholder="07…" /></Field><Field label="Imeri"><input type="email" {...s('email')} /></Field>
     <Field label="Uruhare *"><select value={f.role} onChange={e => setF({ ...f, role: e.target.value, cell: '', village: '', isibo: '' })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
-    <Field label="Umurenge"><input value="Gisozi" disabled /></Field>
-    {['CELL', 'VILLAGE', 'ISIBO'].includes(f.role) && <Field label="Akagari *"><select value={f.cell} onChange={e => setF({ ...f, cell: e.target.value, village: '', isibo: '' })}><option value="">Hitamo…</option>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+    {f.role !== 'SUPER_ADMIN' && <Field label="Umurenge *"><select value={sec} onChange={e => setF({ ...f, sector: e.target.value, cell: '', village: '', isibo: '' })}><option value="">Hitamo…</option>{sectors.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
+    {['CELL', 'VILLAGE', 'ISIBO'].includes(f.role) && <Field label="Akagari *"><select value={f.cell} onChange={e => setF({ ...f, cell: e.target.value, village: '', isibo: '' })} disabled={!sec}><option value="">Hitamo…</option>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
     {['VILLAGE', 'ISIBO'].includes(f.role) && <Field label="Umudugudu *"><select value={f.village} onChange={e => setF({ ...f, village: e.target.value, isibo: '' })} disabled={!f.cell}><option value="">Hitamo…</option>{vills.map(v => <option key={v.id} value={v.id}>{v.name}{f.role === 'VILLAGE' && !db.users.some(x => x.unitId === v.id) ? ' ⚠ nta mukoresha' : ''}</option>)}</select></Field>}
     {f.role === 'ISIBO' && <Field label="Isibo *"><select {...s('isibo')} disabled={!f.village}><option value="">Hitamo…</option>{isibos.map(x => <option key={x.id} value={x.id}>{x.name}{db.users.some(u => u.unitId === x.id) ? '' : ' ⚠ nta mukoresha'}</option>)}</select></Field>}
     <Field label="Ijambo ry’agateganyo"><input {...s('pw')} /></Field>{err && <p className="err full" role="alert">{err}</p>}
@@ -87,26 +88,74 @@ export function UserForm() {
 }
 
 // Units: connected to the API
+// Umurenge has no parent; Akagari belongs to an Umurenge, Umudugudu to an Akagari, Isibo to an Umudugudu.
+const LEVEL = { SECTOR: 'Umurenge', CELL: 'Akagari', VILLAGE: 'Umudugudu', ISIBO: 'Isibo' }
+
 export function Units() {
-  const { db, full, reload, say } = useApp(), ok = full('units'), [f, setF] = useState({ type: 'VILLAGE', name: '', parent: 'ruhango' })
+  const { db, user, full, reload, say } = useApp(), ok = full('units')
+  const [f, setF] = useState({ type: 'VILLAGE', name: '', sector: '', cell: '', village: '' })
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [show, setShow] = useState('')
+  const of = t => db.units.filter(u => u.type === t), kids = id => db.units.filter(u => u.parentId === id)
   const n = id => db.users.filter(u => u.unitId === id && u.status === 'ACTIVE').length
-  const cells = db.units.filter(u => u.type === 'CELL')
-  const run = async (fn, msg) => { try { await fn(); await reload(); say(msg); return true } catch (e) { say(e.message, 'bad'); return false } }
-  // Renaming changes the slug id, so mock records of that unit lose their link until residents etc. move to the API.
+  const sectors = of('SECTOR')
+  const sec = f.sector || (sectors.length === 1 ? sectors[0].id : '') // a single sector is chosen for you
+  const cellOpts = kids(sec).filter(u => u.type === 'CELL'), villOpts = kids(f.cell).filter(u => u.type === 'VILLAGE')
+  const types = user.role === 'SUPER_ADMIN' ? ['SECTOR', 'CELL', 'VILLAGE', 'ISIBO'] : ['CELL', 'VILLAGE', 'ISIBO']
+  const needSector = ['CELL', 'VILLAGE', 'ISIBO'].includes(f.type), needCell = ['VILLAGE', 'ISIBO'].includes(f.type), needVillage = f.type === 'ISIBO'
+
+  const run = async (fn, msg) => { try { await fn(); await reload(); say(msg) } catch (e) { say(e.message, 'bad') } }
   const rename = u => { const v = window.prompt('Izina rishya:', u.name); if (!v || !v.trim() || v.trim() === u.name) return; run(() => patch(`/units/${u.apiId}`, { name: v.trim() }), 'Byahinduwe.') }
+
   const add = async e => {
-    e.preventDefault(); const name = f.name.trim(); if (!name) return say('Andika izina ry’urwego.', 'bad')
-    const parent = f.type === 'CELL' ? db.units.find(u => u.type === 'SECTOR') : db.units.find(u => u.id === f.parent)
-    if (await run(() => post('/units', { type: f.type, name, parentId: parent?.apiId }), 'Urwego rwongeweho. Ongeraho umukoresha warwo.')) setF({ ...f, name: '' })
+    e.preventDefault()
+    const name = f.name.trim()
+    if (!name) return setErr('Andika izina ry’urwego.')
+    const parentSlug = f.type === 'CELL' ? sec : f.type === 'VILLAGE' ? f.cell : f.type === 'ISIBO' ? f.village : null
+    if (f.type !== 'SECTOR' && !parentSlug) return setErr('Hitamo urwego rubarizwamo: ' + (f.type === 'CELL' ? 'Umurenge' : f.type === 'VILLAGE' ? 'Akagari' : 'Umudugudu') + '.')
+    const parent = parentSlug && db.units.find(u => u.id === parentSlug)
+    setBusy(true); setErr('')
+    try {
+      await post('/units', { type: f.type, name, parentId: parent ? parent.apiId : null })
+      await reload(); say(LEVEL[f.type] + ' ' + name + ' cyongeweho. Ongeraho umukoresha warwo.')
+      setF({ ...f, name: '' })
+    } catch (e2) { setErr(e2.details?.[0] ? `${e2.message}: ${e2.details[0].message}` : e2.message) } finally { setBusy(false) }
   }
-  const card = (title, vs, right) => (<Card key={title} title={title} right={right}><div className="list">{vs.map(v => <div key={v.id}><span>{v.name}</span><span className="row">
-    <span className={'pill ' + (n(v.id) ? 'ok' : 'wait')}>{n(v.id)} {n(v.id) ? '●' : '⚠'} ukoresha</span>{ok && <button className="mini" onClick={() => rename(v)}>Hindura</button>}</span></div>)}</div></Card>)
-  return (<Page crumb="Umurenge › Utugari › Imidugudu" title="Inzego (Units)" sub="Gucunga imiterere y’ubuyobozi">
-    {ok && <form className="card toolbar" onSubmit={add} style={{ gridTemplateColumns: '1fr 1.5fr 1fr auto' }}><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })} aria-label="Ubwoko"><option value="VILLAGE">Umudugudu</option><option value="CELL">Akagari</option></select>
-      <input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="Izina ry’urwego rushya" aria-label="Izina" /><select value={f.parent} disabled={f.type === 'CELL'} onChange={e => setF({ ...f, parent: e.target.value })}>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><button className="primary">+ Ongeraho urwego</button></form>}
-    <div className="grid g2">{cells.length
-      ? cells.map(c => { const vs = db.units.filter(v => v.parentId === c.id); return card(`Akagari ka ${c.name} (${vs.length})`, vs, ok && <button className="mini" onClick={() => rename(c)}>Hindura</button>) })
-      : card('Umudugudu wawe', db.units.filter(u => u.type === 'VILLAGE'))}</div></Page>)
+
+  const pill = id => <span className={'pill ' + (n(id) ? 'ok' : 'wait')}>{n(id)} {n(id) ? '●' : '⚠'} ukoresha</span>
+  const line = v => (<div key={v.id}><span>{v.name}</span><span className="row">{pill(v.id)}{ok && <button className="mini" onClick={() => rename(v)}>Hindura</button>}</span></div>)
+  const village = v => { const is = kids(v.id); return (
+    <details key={v.id} className="un-v"><summary><span>{v.name} <small className="muted">({is.length} isibo)</small></span>
+      <span className="row">{pill(v.id)}{ok && <button className="mini" onClick={e => { e.preventDefault(); rename(v) }}>Hindura</button>}</span></summary>
+      <div className="list">{is.length ? is.map(line) : <p className="muted">Nta sibo ririho.</p>}</div></details>) }
+  const cellCard = c => { const vs = kids(c.id); return (
+    <Card key={c.id} title={`Akagari ka ${c.name} (${vs.length})`} right={<span className="row">{pill(c.id)}{ok && <button className="mini" onClick={() => rename(c)}>Hindura</button>}</span>}>
+      {vs.length ? vs.map(village) : <p className="muted">Nta mudugudu urimo.</p>}</Card>) }
+
+  const select = (label, value, onChange, opts, ph, disabled) => (
+    <Field label={label}><select value={value} onChange={onChange} disabled={disabled}><option value="">{ph}</option>{opts.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>)
+
+  return (<Page crumb="Umurenge › Utugari › Imidugudu › Ibisibo" title="Inzego (Units)" sub="Gucunga imiterere y’ubuyobozi">
+    {ok && <form className="card un-form" onSubmit={add}>
+      <Field label="Ubwoko"><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{types.map(t => <option key={t} value={t}>{LEVEL[t]}</option>)}</select></Field>
+      <Field label="Izina"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder={'Izina ry’' + LEVEL[f.type].toLowerCase() + ' rishya'} /></Field>
+      {needSector && select('Umurenge ibarizwamo *', sec, e => setF({ ...f, sector: e.target.value, cell: '', village: '' }), sectors, 'Hitamo umurenge')}
+      {needCell && select('Akagari ibarizwamo *', f.cell, e => setF({ ...f, cell: e.target.value, village: '' }), cellOpts, sec ? 'Hitamo akagari' : 'Banza uhitemo umurenge', !sec)}
+      {needVillage && select('Umudugudu ibarizwamo *', f.village, e => setF({ ...f, village: e.target.value }), villOpts, f.cell ? 'Hitamo umudugudu' : 'Banza uhitemo akagari', !f.cell)}
+      <button className="primary" disabled={busy}>{busy ? 'Biraje…' : '+ Ongeraho urwego'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+    </form>}
+
+    {sectors.length > 1 && <div className="un-bar"><span className="muted">Reba:</span>
+      <select value={show} onChange={e => setShow(e.target.value)} aria-label="Umurenge"><option value="">Imirenge yose</option>{sectors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
+
+    {sectors.length
+      ? sectors.filter(s => !show || s.id === show).map(s => { const cs = kids(s.id); return (
+          <section key={s.id} className="un-sector">
+            <header className="un-h"><h3>Umurenge wa {s.name}</h3><span className="row">{pill(s.id)}{ok && <button className="mini" onClick={() => rename(s)}>Hindura</button>}</span></header>
+            {cs.length ? <div className="grid g2">{cs.map(cellCard)}</div> : <p className="muted">Nta kagari karimo. Ongeraho akagari hejuru.</p>}
+          </section>) })
+      : <div className="grid g2">{of('CELL').length ? of('CELL').map(cellCard) : <Card title="Umudugudu wawe">{of('VILLAGE').map(village)}</Card>}</div>}
+  </Page>)
 }
 
 // Roles: connected to the API
