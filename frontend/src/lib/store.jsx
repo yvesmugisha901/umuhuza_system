@@ -29,25 +29,13 @@ export const USE = [
   ['audit', 'Kureba audit log', [2, 1, 0, 0, 0]],
 ]
 
-const CELLS = {
-  ruhango: ['Murambi', 'Kumukenke', 'Kanyinya', 'Rukeri', 'Umurava', 'Ntora'],
-  musezero: ['Amarembo', 'Amajyambere', 'Kagara', 'Rwinyana', 'Byimana', 'Gasave', 'Gasharu', 'Nyakariba'],
-}
-const cap = s => s[0].toUpperCase() + s.slice(1)
-
-// Starting state. Only the unit structure (sector, cells, villages) and the permission table are kept:
-// the pages use them to look up parent cells, and the API replaces the units after login.
-// Residents, moves, incoming, cases and documents are loaded from the API after login.
+// Starting state. Units, users and every record list are loaded from the API after login,
+// so no sector, cell or village is built into the app any more.
 // Only the settings (document types, reasons), backups and the local audit log are still local.
 function seed() {
-  const units = [{ id: 'gisozi', type: 'SECTOR', name: 'Gisozi' }]
-  Object.entries(CELLS).forEach(([c, vs]) => {
-    units.push({ id: c, type: 'CELL', name: cap(c), parentId: 'gisozi' })
-    vs.forEach(v => units.push({ id: v.toLowerCase(), type: 'VILLAGE', name: v, parentId: c }))
-  })
   const perm = {}; USE.forEach(([k, , v]) => (perm[k] = [...v]))
   return {
-    units, users: [], residents: [], moves: [], incoming: [], documents: [], cases: [], perm,
+    units: [], users: [], residents: [], moves: [], incoming: [], documents: [], cases: [], perm,
     backups: [], audit: [],
     settings: { docTypes: [['Icyemezo cy’aho utuye', true], ['Icyemezo cy’ubukwe', true]], reasons: [['Akazi', true], ['Gushaka aho kuba', true], ['Ishuri', true]], lang: 'Kinyarwanda', session: 30, sms: 'Yego', email: 'Yego' },
   }
@@ -56,43 +44,33 @@ function seed() {
 // ---------------------------------------------------------------------------
 // API connection
 // ---------------------------------------------------------------------------
-// The API uses real ids. Sector, cell and village pages still use name-based ids like 'murambi'.
-// slug(name) gives every API unit the old-style id, so those pages keep working.
-// Isibo names ("Isibo 1") repeat in every village, so isibos keep their real database id instead.
-const slug = n => n.toLowerCase().replace(/\s+/g, '-')
-const SEED_UNITS = seed().units
-const isIsibo = x => x?.type === 'ISIBO'
-
+// Every unit (sector, cell, village, isibo) uses its real database id as its id, so the same
+// name can exist under different parents (for example a village in two different sectors).
 const toUser = u => ({
   id: u.id, name: u.fullName, phone: u.phone, email: u.email || '', role: u.role.code,
-  unitId: u.unit ? (isIsibo(u.unit) ? u.unit.id : slug(u.unit.name)) : 'gisozi',
+  unitId: u.unit ? u.unit.id : '',
   unitName: u.unit?.name || '', apiUnitId: u.unit?.id ?? null,
   status: u.status, mustChangePassword: u.mustChangePassword, permissions: u.permissions || [],
 })
-const toUnits = list => {
-  const by = Object.fromEntries(list.map(u => [u.id, u]))
-  const idOf = u => (isIsibo(u) ? u.id : slug(u.name))
-  return list.map(u => ({
-    id: idOf(u), apiId: u.id, type: u.type, name: u.name, isActive: u.isActive,
-    // parent in the list -> use it; otherwise fall back to the parent name sent by the API
-    parentId: by[u.parentId] ? idOf(by[u.parentId]) : u.parent ? slug(u.parent.name) : undefined,
-  }))
-}
+const toUnits = list => list.map(u => ({
+  id: u.id, apiId: u.id, type: u.type, name: u.name, isActive: u.isActive,
+  parentId: u.parentId || undefined,
+}))
 
 // API records -> the shapes the pages already use.
-// L(apiId) turns a real unit id into the page id (slug for sector/cell/village, the real id for isibo).
+// L(id) is kept so the mappers keep their shape; unit ids are already the real ids.
 const day = d => (d ? String(d).slice(0, 10) : '')
 const toResident = (r, L) => ({ id: r.id, name: r.fullName, nid: r.nid || '', phone: r.phone || '', dob: day(r.dob), sex: r.sex || '', marital: r.marital || '', household: r.household || '', cellId: L(r.cellId), villageId: L(r.villageId), isiboId: r.isiboId || null, status: r.status, deleteRequested: r.deleteRequested })
 const toMove = (m, L) => ({ id: m.id, name: m.fullName, type: m.type, villageId: L(m.villageId), cellId: L(m.cellId), isiboId: m.isiboId || null, date: day(m.date), place: m.place || '' })
 const toIncoming = (i, L) => ({ id: i.id, name: i.fullName, phone: i.phone || '', villageId: L(i.villageId), cellId: L(i.cellId), isiboId: i.isiboId || null, date: day(i.date), from: i.fromPlace || '—', reason: i.reason || '—', status: i.status, note: i.note || '' })
-const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text,files: c.attachments || [], events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
+const toCase = (c, L) => ({ id: c.id, resident: c.residentName, residentId: c.residentId, villageId: L(c.villageId), cellId: L(c.cellId), isiboId: c.isiboId || null, origin: c.origin, category: c.category || '', date: day(c.createdAt), status: c.status, text: c.text, files: c.attachments || [], events: (c.events || []).map(e => [e.action, e.level, day(e.at), e.note || '']) })
 const LVN = { ISIBO: 'Isibo', VILLAGE: 'Umudugudu', CELL: 'Akagari', SECTOR: 'Umurenge' }
 const toDoc = (d, L) => ({ id: d.id, ref: d.ref, type: d.type, resident: d.residentName, residentId: d.residentId, villageId: L(d.villageId), cellId: L(d.cellId), isiboId: d.isiboId || null, date: day(d.createdAt), status: d.status, currentLevel: d.currentLevel, note: d.note || '', files: d.attachments || [], history: (d.events || []).map(e => `${e.action} · ${LVN[e.level] || e.level}${e.note ? ' · ' + e.note : ''}`) })
 // Old front-end permission keys -> real backend permission codes (any one is enough).
 const API_PERM = {
   'resident.write': ['resident.create', 'resident.update'], 'resident.delete': ['resident.delete_request', 'resident.delete_approve'],
   'move.write': ['move.create'], 'incoming.verify': ['incoming.verify'],
-  'doc.request': ['document.create'], 'doc.verify': ['document.verify'], 'doc.approve': ['document.approve'],'doc.process': ['document.process'],
+  'doc.request': ['document.create'], 'doc.verify': ['document.verify'], 'doc.approve': ['document.approve'], 'doc.process': ['document.process'],
   'case.write': ['case.create'], 'case.resolve': ['case.resolve', 'case.escalate'],
   'report.view': ['report.view'], 'report.export': ['report.export'],
   backup: ['backup.manage'], users: ['user.view'], units: ['unit.view'], roles: ['role.view'], settings: ['settings.manage'], audit: ['audit.view'],
@@ -125,12 +103,18 @@ export function AppProvider({ children }) {
   // Never returns undefined: pages call unit(x).name, and an isibo leader's units can arrive
   // after the first render (or without the parent village/cell).
   const unit = id => {
-    const u = db.units.find(x => x.id === id), s = SEED_UNITS.find(x => x.id === id)
-    if (u || s) return u ? { ...u, parentId: u.parentId ?? s?.parentId } : s // a village leader's API list has no parent cell
+    const u = db.units.find(x => x.id === id)
+    if (u) return u
     if (user && id === user.unitId) return { id, type: user.role, name: user.unitName, parentId: undefined }
     return { id, type: '', name: '—', parentId: undefined }
   }
   const cellOf = v => unit(v)?.parentId
+
+  // Name of the sector the signed-in user works in ('' for Super Admin).
+  let su = user?.unitId ? unit(user.unitId) : null
+  for (let i = 0; su && su.type !== 'SECTOR' && su.parentId && i < 4; i++) su = unit(su.parentId)
+  const sectorName = su && su.type === 'SECTOR' ? su.name : ''
+
   const lvl = k => !user ? 0 : API_PERM[k] ? (anyOf(API_PERM[k]) ? 2 : 0) : db.perm[k]?.[ROLES.indexOf(user.role)] || 0
   const can = k => lvl(k) > 0
   const full = k => !user ? false : API_FULL[k] ? anyOf(API_FULL[k]) : lvl(k) === 2
@@ -149,8 +133,7 @@ export function AppProvider({ children }) {
       const hp = c => u.permissions.includes(c)
       const [units, users] = await Promise.all([hp('unit.view') ? listAll('/units') : null, hp('user.view') ? listAll('/users') : null])
       const ul = units ? toUnits(units) : null
-      const local = ul ? Object.fromEntries(ul.map(x => [x.apiId, x.id])) : {}
-      const L = id => (id ? local[id] ?? id : id)
+      const L = id => id // unit ids are the database ids everywhere
       const safe = p => listAll(p).catch(() => null) // a missing record list must not block login
       const [res, mv, inc, cs, dc] = await Promise.all([safe('/residents'), safe('/moves'), safe('/incoming'), safe('/cases'), safe('/documents')])
       setDb(d => ({
@@ -188,7 +171,7 @@ export function AppProvider({ children }) {
 
   const value = {
     db, set, user, loading, login, logout, changePassword, reload: () => user && loadCore(user), say, toast,
-    unit, cellOf, lvl, can, full, has: c => perms.includes(c), inScope, scope: l => l.filter(inScope), log,
+    unit, cellOf, sectorName, lvl, can, full, has: c => perms.includes(c), inScope, scope: l => l.filter(inScope), log,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

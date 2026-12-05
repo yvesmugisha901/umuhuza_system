@@ -6,6 +6,14 @@ import { Page, Card, Field, Pill, Table, Tabs } from '../components/ui.jsx'
 
 const fmt = e => (e.details?.[0] ? `${e.message}: ${e.details[0].message}` : e.message)
 
+// Name of the sector the signed-in user belongs to ('' for Super Admin).
+function useSector() {
+  const { user, unit } = useApp()
+  let u = user.unitId ? unit(user.unitId) : null
+  for (let i = 0; u && u.type !== 'SECTOR' && u.parentId && i < 4; i++) u = unit(u.parentId)
+  return u && u.type === 'SECTOR' ? u.name : ''
+}
+
 // Villages the current user may pick from (an isibo leader only has their own village).
 const villOpts = (db, scope, user, unit) => user.role === 'ISIBO'
   ? db.units.filter(u => u.id === unit(user.unitId).parentId)
@@ -18,7 +26,7 @@ export function LocationPick({ cell, village, isibo, onChange }) {
   const vills = db.units.filter(u => u.type === 'VILLAGE' && u.parentId === cell && (user.role === 'VILLAGE' ? u.id === user.unitId : iso ? u.id === myVillage : true))
   const isibos = db.units.filter(u => u.type === 'ISIBO' && u.parentId === village && (!iso || u.id === user.unitId))
   const lockC = cells.length === 1, lockV = user.role === 'VILLAGE' || iso
-  return (<><Field label="Umurenge *"><input value="Gisozi (bifunze)" disabled /></Field>
+  return (<><Field label="Umurenge *"><input value={(cell && unit(unit(cell)?.parentId)?.name) || '—'} disabled /></Field>
     <Field label="Akagari *"><select value={cell} disabled={lockC} onChange={e => onChange(e.target.value, '', '')}><option value="">Hitamo akagari</option>{cells.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
     <Field label="Umudugudu *"><select value={village} disabled={lockV || !cell} onChange={e => onChange(cell, e.target.value, '')}><option value="">{cell ? 'Hitamo umudugudu' : 'Banza uhitemo akagari'}</option>{vills.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
     <Field label={'Isibo' + (iso ? ' *' : '')}><select value={isibo || ''} disabled={iso || !village} onChange={e => onChange(cell, village, e.target.value)}><option value="">{village ? 'Hitamo isibo' : 'Banza uhitemo umudugudu'}</option>{isibos.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field></>)
@@ -28,6 +36,7 @@ const initLoc = (user, unit) => user.role === 'ISIBO' ? [unit(unit(user.unitId).
 
 export function Residents() {
   const { user, db, scope, unit, full, has, lvl, reload, say } = useApp()
+  const sector = useSector() || 'Umurenge'
   const [q, setQ] = useState(''), [sex, setSex] = useState(''), [vf, setVf] = useState(''), [sel, setSel] = useState(null), [tab, setTab] = useState('info'), [edit, setEdit] = useState({})
   const all = scope(db.residents).filter(r => r.status !== 'DELETED')
   const rows = all.filter(r => (r.name + r.phone + unit(r.villageId).name).toLowerCase().includes(q.toLowerCase()) && (!sex || r.sex === sex) && (!vf || r.villageId === vf))
@@ -40,7 +49,7 @@ export function Residents() {
   const ask = () => run(() => post(`/residents/${r.id}/delete-request`), 'Ubusabe bwoherejwe ku Murenge.')
   const nid = !r ? '' : lvl('id.view') === 2 ? r.nid : lvl('id.view') === 1 ? '•••• •••• ••• ' + r.nid.slice(-4) : '•••• •••• ••• (bihishwe)'
   const crumb = user.role === 'ISIBO' ? 'Reba: ' + unit(unit(user.unitId).parentId).name + ' ▾ ' + unit(user.unitId).name + ' (bigarukira ku isibo ryawe)'
-    : user.role === 'VILLAGE' ? 'Reba: Gisozi ▾ ' + unit(unit(user.unitId).parentId).name + ' ▾ ' + unit(user.unitId).name + ' (bigarukira ku rwego rwawe)' : 'Gisozi'
+    : user.role === 'VILLAGE' ? 'Reba: ' + sector + ' ▾ ' + unit(unit(user.unitId).parentId).name + ' ▾ ' + unit(user.unitId).name + ' (bigarukira ku rwego rwawe)' : sector
   return (<Page crumb={crumb} title="Abaturage" sub="Kwandika no gushakisha abaturage" actions={canEdit && <Link className="btn primary" to="/abaturage/new">+ Andika umuturage</Link>}>
     <div className="toolbar t4"><input value={q} onChange={e => setQ(e.target.value)} placeholder="Shakisha amazina, telefoni cyangwa umudugudu" aria-label="Shakisha" />
       <select value={vf} onChange={e => setVf(e.target.value)} disabled={lockV}><option value="">Imidugudu yose</option>{vOpts.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
@@ -64,6 +73,7 @@ export function Residents() {
 
 export function ResidentForm() {
   const { user, unit, reload, say } = useApp(); const nav = useNavigate()
+  const sector = useSector() || 'Umurenge'
   const blank = () => { const [c, v, i] = initLoc(user, unit); return { name: '', nid: '', phone: '', dob: '', sex: '', marital: '', household: '', cell: c, village: v, isibo: i } }
   const [f, setF] = useState(blank), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const s = k => ({ value: f[k], onChange: e => setF({ ...f, [k]: e.target.value }) })
@@ -81,7 +91,7 @@ export function ResidentForm() {
     } catch (e2) { setErr(e2.code === 'DUPLICATE' ? 'Asa n’uwanditswe. Ntushobora kwiyandikisha kabiri. (' + e2.message + ')' : fmt(e2)) } finally { setBusy(false) }
   }
   const crumb = user.role === 'ISIBO' ? `${unit(unit(user.unitId).parentId).name} › ${unit(user.unitId).name}`
-    : user.role === 'VILLAGE' ? `Gisozi › ${unit(unit(user.unitId).parentId).name} › ${unit(user.unitId).name}` : 'Gisozi'
+    : user.role === 'VILLAGE' ? `${sector} › ${unit(unit(user.unitId).parentId).name} › ${unit(user.unitId).name}` : sector
   return (<Page crumb={crumb} title="Andika umuturage" sub="Fomu y’umuturage">
     <div className="grid side"><form className="card form" onSubmit={save(false)}>
       <Field label="Amazina yose *"><input {...s('name')} /></Field><Field label="Indangamuntu (ibanga)"><input {...s('nid')} inputMode="numeric" maxLength={16} placeholder="Imibare 16" /></Field>
@@ -98,6 +108,7 @@ export function ResidentForm() {
 
 export function Moves() {
   const { user, db, scope, unit, full, reload, say } = useApp()
+  const sector = useSector() || 'Umurenge'
   const myVillage = user.role === 'VILLAGE' ? user.unitId : user.role === 'ISIBO' ? unit(user.unitId).parentId : ''
   const [type, setType] = useState('IN'), [f, setF] = useState({ name: '', type: 'IN', village: myVillage, date: '', place: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const rows = scope(db.moves).filter(m => m.type === type), vOpts = villOpts(db, scope, user, unit)
@@ -112,7 +123,7 @@ export function Moves() {
       await reload(); say('Iyimuka ryabitswe.'); setType(f.type); setF({ ...f, name: '', date: '', place: '' })
     } catch (e2) { setErr(fmt(e2)) } finally { setBusy(false) }
   }
-  return (<Page crumb="Gisozi" title="Kwimuka" sub="Abimukiye muri Gisozi n’abahavuye">
+  return (<Page crumb={sector} title="Kwimuka" sub={`Abimukiye muri ${sector} n’abahavuye`}>
     <Tabs value={type} onChange={setType} tabs={[['IN', 'Yimukiye hano'], ['OUT', 'Yimutse hano']]} />
     <div className="grid side"><Card><Table rows={rows} cols={[['Amazina', m => <b>{m.name}</b>], ['Ubwoko', m => <Pill s={m.type} />], ['Umudugudu', m => unit(m.villageId).name], ['Itariki', m => m.date], ['Aho avuye / ajya', m => m.place || '—']]} /></Card>
       {full('move.write') && <form className="card" onSubmit={add}><h3 style={{ marginBottom: '.8rem' }}>Andika iyimuka</h3><div className="grid">
@@ -124,6 +135,7 @@ export function Moves() {
 
 export function Incoming() {
   const { user, db, scope, unit, full, reload, say } = useApp()
+  const sector = useSector() || 'Umurenge'
   const [q, setQ] = useState(''), [vf, setVf] = useState(''), [st, setSt] = useState('')
   const rows = scope(db.incoming).filter(i => (i.name + unit(i.villageId).name).toLowerCase().includes(q.toLowerCase()) && (!vf || i.villageId === vf) && (!st || i.status === st))
   const vOpts = villOpts(db, scope, user, unit)
@@ -132,7 +144,7 @@ export function Incoming() {
     try { await post(`/incoming/${i.id}/decide`, { status, note: note || null }); await reload(); say(status === 'VERIFIED' ? 'Uwinjiye yagenzuwe.' : 'Uwinjiye yanzwe.') }
     catch (e) { say(fmt(e), 'bad') }
   }
-  return (<Page crumb="Gisozi" title="Abinjiye mu midugudu" sub="Abantu bashya bimukiye mu midugudu" actions={full('move.write') && <Link className="btn primary" to="/abinjiye/new">+ Andika uwinjiye</Link>}>
+  return (<Page crumb={sector} title="Abinjiye mu midugudu" sub="Abantu bashya bimukiye mu midugudu" actions={full('move.write') && <Link className="btn primary" to="/abinjiye/new">+ Andika uwinjiye</Link>}>
     <div className="toolbar t4"><input value={q} onChange={e => setQ(e.target.value)} placeholder="Shakisha amazina, akagari cyangwa umudugudu" /><select value={vf} onChange={e => setVf(e.target.value)}><option value="">Umudugudu</option>{vOpts.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
       <select value={st} onChange={e => setSt(e.target.value)}><option value="">Imiterere</option><option value="SUBMITTED">Gitegereje</option><option value="VERIFIED">Cyagenzuwe</option><option value="REJECTED">Cyanzwe</option></select><button onClick={() => { setQ(''); setVf(''); setSt('') }}>Siba</button></div>
     <Card><Table rows={rows} cols={[['Amazina', i => <b>{i.name}</b>], ['Telefoni', i => i.phone], ['Akagari', i => unit(i.cellId).name], ['Umudugudu', i => unit(i.villageId).name], ['Isibo', i => i.isiboId ? unit(i.isiboId).name : '—'], ['Itariki', i => i.date], ['Aho yaturutse', i => i.from], ['Impamvu', i => i.reason], ['Imiterere', i => <Pill s={i.status} />],
@@ -141,6 +153,7 @@ export function Incoming() {
 
 export function IncomingForm() {
   const { user, db, unit, reload, say } = useApp(); const nav = useNavigate()
+  const sector = useSector() || 'Umurenge'
   const [step, setStep] = useState(1), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [f, setF] = useState(() => { const [c, v, i] = initLoc(user, unit); return { name: '', phone: '', cell: c, village: v, isibo: i, date: '', from: '', reason: '' } })
   const s = k => ({ value: f[k], onChange: e => setF({ ...f, [k]: e.target.value }) })
   const next = () => {
@@ -157,7 +170,7 @@ export function IncomingForm() {
     } catch (e) { setErr(fmt(e)) } finally { setBusy(false) }
   }
   const names = ['Umuntu', 'Aho aherereye', 'Ibisobanuro']
-  return (<Page crumb="Gisozi" title="Andika uwinjiye mu mudugudu" sub={`Intambwe ${step} muri 3 · ${names[step - 1]}`}>
+  return (<Page crumb={sector} title="Andika uwinjiye mu mudugudu" sub={`Intambwe ${step} muri 3 · ${names[step - 1]}`}>
     <div className="steps">{names.map((n, i) => <span key={n} className={i + 1 <= step ? 'on' : ''}>{i + 1} {n}{i + 1 < step ? ' ✓' : ''}</span>)}</div>
     <div className="grid side"><div className="card form">
       {step === 1 && <><Field label="Amazina *"><input {...s('name')} autoFocus /></Field><Field label="Telefoni"><input {...s('phone')} inputMode="tel" /></Field></>}
