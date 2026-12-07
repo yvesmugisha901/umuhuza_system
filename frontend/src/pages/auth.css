@@ -1,0 +1,57 @@
+/* Login + change-password. All classes are prefixed lg- so nothing here touches the rest of the app. */
+.lg{--navy:#14284B;--blue:#1558B8;--ink:#0E2F6B;--muted:#5B6678;--line:#D9DFEA;
+  min-height:100vh;display:grid;grid-template-columns:minmax(360px,5fr) 6fr;background:#fff}
+.lg *{box-sizing:border-box}
+.lg-brand{background:linear-gradient(160deg,#14284B 0%,#0E1D38 100%);color:#fff;padding:40px 48px;display:flex;flex-direction:column;justify-content:space-between;gap:32px;position:relative;overflow:hidden}
+.lg-brand::after{content:"";position:absolute;right:-120px;bottom:-120px;width:360px;height:360px;border-radius:50%;border:56px solid rgba(255,255,255,.04);pointer-events:none}
+.lg-brand-top{display:flex;align-items:center;gap:14px}
+.lg-brand-top b{display:block;font-size:26px;letter-spacing:2px;line-height:1.1}
+.lg-brand-top small{display:block;font-size:13px;opacity:.75;margin-top:2px}
+.lg-hero h2{font-size:clamp(26px,2.6vw,36px);line-height:1.2;margin:0 0 14px;font-weight:800}
+.lg-hero>p{margin:0 0 28px;opacity:.82;line-height:1.6;max-width:44ch}
+.lg-hero ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.lg-hero li{display:flex;gap:14px;align-items:flex-start}
+.lg-hero li b{display:block;font-size:15px}
+.lg-hero li small{display:block;font-size:13px;opacity:.72;line-height:1.5;margin-top:2px}
+.lg-ic{flex:none;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.1);display:grid;place-items:center}
+.lg-brand-foot{display:flex;align-items:center;gap:14px;font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.9}
+.tribar{display:inline-flex;gap:4px}
+.tribar i{display:block;height:4px;border-radius:2px}
+.tribar i:nth-child(1){width:44px;background:#4C8DF6}.tribar i:nth-child(2){width:20px;background:#FFC400}.tribar i:nth-child(3){width:14px;background:#2FB457}
+
+.lg-main{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;background:#F5F7FB;gap:20px}
+.lg-card{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:36px 32px;box-shadow:0 10px 30px rgba(20,40,75,.08);display:flex;flex-direction:column;font-size:14px}
+.lg-mobile-logo{display:none;align-items:center;gap:10px;margin-bottom:18px}
+.lg-mobile-logo b{font-size:22px;letter-spacing:2px;color:var(--navy)}
+.lg-card h1{margin:0;font-size:26px;color:var(--ink);font-weight:800}
+.lg-sub{margin:6px 0 22px;color:var(--muted);font-size:14.5px}
+.lg-card label{font-size:13.5px;font-weight:600;color:var(--navy);margin:14px 0 6px}
+.lg-card input{width:100%;height:48px;padding:0 14px;font:inherit;font-size:15.5px;color:#111;background:#fff;border:1.5px solid var(--line);border-radius:10px;outline:none;transition:border-color .15s,box-shadow .15s}
+.lg-card input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(21,88,184,.18)}
+.lg-pw{position:relative}
+.lg-pw input{padding-right:84px}
+.lg-pw button{position:absolute;right:6px;top:6px;height:36px;padding:0 12px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;border-radius:8px}
+.lg-pw button:hover{background:#EEF3FB}
+.lg-submit{margin-top:24px;height:50px;border:0;border-radius:10px;background:var(--navy);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;transition:background .15s}
+.lg-submit:hover:not(:disabled){background:#1C3A6E}
+.lg-submit:disabled{opacity:.65;cursor:wait}
+.lg-submit:focus-visible,.lg-link:focus-visible,.lg-pw button:focus-visible,.lg-lang:focus-visible{outline:3px solid rgba(21,88,184,.4);outline-offset:2px}
+.lg-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px}
+.lg-link{border:0;background:none;color:var(--blue);font:inherit;font-size:14px;font-weight:600;cursor:pointer;padding:6px 0;align-self:center}
+.lg-link:hover{text-decoration:underline}
+.lg-lang{width:auto;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:600}
+.lg-help{margin:8px 0 0;padding:12px 14px;border-radius:10px;background:#EEF3FB;color:var(--navy);font-size:13.5px;line-height:1.5}
+.lg-alert{margin-bottom:6px;padding:12px 14px;border-radius:10px;background:#FDECEC;border:1px solid #F5C2C2;color:#9B1C1C;font-size:14px;line-height:1.45}
+.lg-demo{margin-top:18px;padding:12px 14px;border:1px dashed var(--line);border-radius:10px;font-size:12.5px;color:var(--muted)}
+.lg-demo div{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.lg-demo button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+.lg-demo a{color:var(--blue);font-weight:600}
+.lg-foot{margin:0;color:var(--muted);font-size:12.5px}
+
+@media (max-width:900px){
+  .lg{grid-template-columns:1fr}
+  .lg-brand{display:none}
+  .lg-main{background:#fff;justify-content:flex-start;padding-top:48px}
+  .lg-card{border:0;box-shadow:none;padding:8px 4px}
+  .lg-mobile-logo{display:flex}
+}
