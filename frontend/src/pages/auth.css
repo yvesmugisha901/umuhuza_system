@@ -7,7 +7,11 @@
 .lg-brand-top{display:flex;align-items:center;gap:14px}
 .lg-brand-top b{display:block;font-size:26px;letter-spacing:2px;line-height:1.1}
 .lg-brand-top small{display:block;font-size:13px;opacity:.75;margin-top:2px}
-.lg-hero h2{font-size:clamp(26px,2.6vw,36px);line-height:1.2;margin:0 0 14px;font-weight:800}
+
+/* FIX: heading was inheriting a dark global h2 color. Higher specificity + explicit white. */
+.lg .lg-hero h2{font-size:clamp(26px,2.6vw,36px);line-height:1.2;margin:0 0 14px;font-weight:800;color:#fff}
+.lg .lg-brand h1,.lg .lg-brand h2,.lg .lg-brand h3{color:#fff}
+
 .lg-hero>p{margin:0 0 28px;opacity:.82;line-height:1.6;max-width:44ch}
 .lg-hero ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}
 .lg-hero li{display:flex;gap:14px;align-items:flex-start}
